@@ -77,7 +77,7 @@ remove() {
     rm -rf "$prefix/share/$name/patch" "$prefix/share/$name/__pycache__"
     for file in fso_linux.py launcher_gtk.py bootstrapper_paks.py online_account.py profile_store.py proton_support.py responses.json \\
                 spserver-wrapper.exe LICENSE NOTICE.md; do rm -f "$prefix/share/$name/$file"; done
-    rm -f "$prefix/bin/$name" "$apps/$name.desktop" "$apps/$name-sign-in.desktop" "$prefix/share/icons/hicolor/256x256/apps/$name.png"
+    rm -f "$prefix/bin/$name" "$apps/$name.desktop" "$apps/$name-sign-in.desktop" "$prefix/share/$name/open-sign-in-link" "$prefix/share/icons/hicolor/256x256/apps/$name.png"
 }
 if [ "$1" = "--uninstall" ]; then
     remove

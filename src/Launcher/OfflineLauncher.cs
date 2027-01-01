@@ -18,8 +18,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Fractured Space Bootstrapper Offline")]
 [assembly: System.Reflection.AssemblyProduct("Fractured Space Bootstrapper Offline")]
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.1.0")]
 
 static class OfflineLauncher
 {
@@ -75,12 +75,12 @@ static class OfflineLauncher
             if (link != null)
             {
                 bool accepted = account.AcceptLink(link);
-                if (!firstWindow) return 0; // the open window picks the sign-in up
                 if (!accepted)
                 {
                     Fail("This sign-in link was not requested by the launcher or has expired.\nOpen the launcher, choose Online and sign in again.");
                     return 1;
                 }
+                if (!firstWindow) return 0; // the open window picks the sign-in up
                 try { File.WriteAllText(Path.Combine(appDir, "launcher-mode.txt"), ((int)PlayMode.Online).ToString()); } catch { }
             }
             if (!serveOnly && !ChooseMode(appDir)) return 0;

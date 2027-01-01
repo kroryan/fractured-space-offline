@@ -1145,12 +1145,12 @@ def main(argv=None):
     os.makedirs(STATE_DIR, exist_ok=True)
     if args.link:
         accepted = online_account.Account(STATE_DIR).accept_link(args.link)
-        if launcher_window_open():
-            return 0  # the open window picks the sign-in up
         if not accepted:
             show_error("This sign-in link was not requested by the launcher or has expired.\n"
                        "Open the launcher, choose Online and sign in again.")
             return 1
+        if launcher_window_open():
+            return 0  # the open window picks the sign-in up
     open(LOG, "w").close()
     options = load_settings()
     if args.link:

@@ -8,6 +8,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -141,15 +142,33 @@ def program_command():
     return [wrapper] if os.access(wrapper, os.X_OK) else [sys.executable, script]
 
 
+def handler_program(data_home):
+    """A path for the handler's Exec line that needs no quoting.
+
+    The generic xdg-open (COSMIC and other desktops besides GNOME and KDE) does not understand
+    quotes in Exec: it skips the handler and gives the link back to the browser.
+    """
+    command = program_command()
+    if len(command) == 1 and re.fullmatch(r'[A-Za-z0-9_./+-]+', command[0]):
+        return command[0]
+    script = os.path.join(data_home, 'fractured-space-offline', 'open-sign-in-link')
+    os.makedirs(os.path.dirname(script), exist_ok=True)
+    with open(script, 'w', encoding='utf-8') as stream:
+        stream.write('#!/bin/sh\nexec %s "$@"\n' % ' '.join(shlex.quote(part) for part in command))
+    os.chmod(script, 0o755)
+    return script
+
+
 def register_link_handler():
     """Make this launcher receive fracturedspace:// links (the online Bootstrapper does the same)."""
-    folder = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'applications')
-    quoted = ' '.join('"%s"' % re.sub(r'(["`$\\])', r'\\\1', part).replace('%', '%%') for part in program_command())
+    data_home = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+    folder = os.path.join(data_home, 'applications')
+    program = handler_program(data_home)
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, HANDLER), 'w', encoding='utf-8') as stream:
         stream.write('[Desktop Entry]\nType=Application\nName=Fractured Space Offline (sign-in link)\n'
                      'Exec=%s %%u\nIcon=fractured-space-offline\nTerminal=false\nNoDisplay=true\n'
-                     'MimeType=x-scheme-handler/fracturedspace;\n' % quoted)
+                     'MimeType=x-scheme-handler/fracturedspace;\n' % program)
     for command in (['update-desktop-database', folder],
                     ['xdg-mime', 'default', HANDLER, 'x-scheme-handler/fracturedspace']):
         if shutil.which(command[0]):

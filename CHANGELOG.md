@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 — Discord sign-in on COSMIC and other Linux desktops
+
+- Fixed Discord sign-in never returning to the launcher on desktops other than GNOME and KDE. Their `xdg-open` ignored the link handler because its program path was quoted, and gave the link back to the browser.
+- The launcher now says so when it rejects a sign-in link instead of ignoring it silently.
+
 ## 1.7.0 — Online play on the community servers
 
 - Added an Online mode on Windows and Linux. It signs in with Discord through the community backend (`lifeline.returnvector.net`) like the Fractured Space Bootstrapper, checks the sign-in before each launch and starts the game against that backend.

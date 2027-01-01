@@ -1,7 +1,9 @@
 """Online sign-in and session isolation; the community backend is never contacted."""
 import os
 from pathlib import Path
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -59,6 +61,34 @@ class AccountTests(unittest.TestCase):
         with self.assertRaises(online.SignInError):
             self.check(401, '{}')
         self.assertEqual(online.Account(self.folder).token, '')
+
+
+@unittest.skipUnless(shutil.which('xdg-open') and shutil.which('xdg-mime'), 'xdg-utils is not installed')
+class LinkHandlerTests(unittest.TestCase):
+    def deliver(self, program):
+        """Register the handler and open a link the way browsers do on a desktop xdg-open does not know."""
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, program)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as stream:
+                stream.write('#!/bin/sh\nprintf "%s" "$1" > "' + temp + '/received"\n')
+            os.chmod(path, 0o755)
+            env = {'PATH': os.environ['PATH'], 'HOME': temp, 'XDG_DATA_HOME': temp + '/data', 'XDG_CONFIG_HOME': temp + '/config',
+                   'XDG_CURRENT_DESKTOP': 'COSMIC', 'BROWSER': 'true', 'DISPLAY': ':none'}
+            os.mkdir(temp + '/config')
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(online, 'program_command', return_value=[path]):
+                online.register_link_handler()
+                subprocess.run(['xdg-open', LINK], env=env, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                with open(temp + '/received') as stream:
+                    return stream.read()
+            except FileNotFoundError:
+                return None
+
+    def test_generic_xdg_open_reaches_the_launcher(self):
+        self.assertEqual(self.deliver('bin/launcher'), LINK)
+        self.assertEqual(self.deliver("My Apps/Fractured (1) it's.AppImage"), LINK)
 
 
 class SessionTests(unittest.TestCase):
