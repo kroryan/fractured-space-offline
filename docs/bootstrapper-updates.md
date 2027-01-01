@@ -14,7 +14,8 @@ imported file digest. This project uses patch level **36**.
 | Entitlements | Licenses, bundle check and owned crew. Crew XP is added only for crew without a local value. Upstream now stores decoded JSON; the sync script converts it to the recorded string format. |
 | Preserved local behavior | Result recording in `results-script.js`, server ordering in `startgame-script.js`, the drafting UI including its Eye Assault entry, identities, statistics, co-op admission and the F1 trainer. |
 | Steam presence | Windows launcher, in process; Proton already registers the game on Linux. |
-| Excluded | Discord authentication and avatars, Electron UI, auto-updater, online backend selection. |
+| Online mode (1.7.0) | Discord sign-in, `bearercheck` validation with upstream patch level 35, and the community backend URL. The trainer, F1 menu, local server and recorder stay off. |
+| Excluded | Discord avatars, Electron UI, auto-updater. |
 
 Retired paks: the three visual overlays now in `BP.pak`, and Makichika's two
 event paks. The latter contain the same 22 files each as `Event_*.pak` without

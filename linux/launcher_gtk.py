@@ -14,17 +14,20 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import bootstrapper_paks  # noqa: E402
+import online_account  # noqa: E402
 
 UI = "spacegame/Content/UIResources/frontend/"
 WIDTH, HEIGHT = 1080, 680
-CARD = (316, 150)
+CARD = (234, 140)
 MODES = (
     ("solo", "SOLO VS AI", "Conquest, Frontline, legacy episodes and events against bots.",
      "views/gamemodes/images/large/solo-conquest.png"),
+    ("online", "ONLINE", "Community servers and matchmaking. Needs a Discord account.",
+     "views/gamemodes/images/large/pvp.png"),
     ("host", "HOST CO-OP", "Open a match and approve the friends who join you.",
      "views/gamemodes/images/large/quickplay.png"),
     ("join", "JOIN CO-OP", "Connect to a friend's match over LAN or VPN.",
-     "views/gamemodes/images/large/pvp.png"),
+     "views/gamemodes/images/large/discovery-coop.png"),
 )
 CSS = b"""
 window, .root { background-color: #070a10; color: #dfe7ef; }
@@ -72,7 +75,9 @@ def label(text="", *classes, wrap=False, xalign=0.0):
     widget = Gtk.Label(label=text, xalign=xalign)
     if wrap:
         widget.set_line_wrap(True)
-        widget.set_max_width_chars(44)
+        widget.set_max_width_chars(26)
+    elif "dim" in classes:
+        widget.set_ellipsize(Pango.EllipsizeMode.END)  # a long line must not widen the fixed-size window
     for name in classes:
         widget.get_style_context().add_class(name)
     return widget
@@ -107,7 +112,8 @@ class Launcher:
     def __init__(self, core, options):
         self.core, self.options = core, options
         self.busy = False
-        self.exit_code = 0
+        self.account = online_account.Account(core.STATE_DIR)
+        self.account_stamp = self.stamp()
         self.roots = core.steam_roots()
         try:
             self.game, self.lib = core.find_game(self.roots)
@@ -129,6 +135,8 @@ class Launcher:
         self.window.show_all()
         self.stack.set_visible_child_name("play" if self.installed() else "setup")
         self.show_mode_options()
+        self.show_account()
+        GLib.timeout_add(700, self.watch_sign_in)
 
     def asset(self, relative):
         found = self.core.case_path(os.path.join(self.game, UI + relative)) if self.game else None
@@ -162,7 +170,7 @@ class Launcher:
         header = box(False, 14)
         brand = box(spacing=0)
         brand.pack_start(label("FRACTURED SPACE", "brand"), False, False, 0)
-        brand.pack_start(label("OFFLINE EDITION", "edition"), False, False, 0)
+        brand.pack_start(label("OFFLINE  ·  ONLINE  ·  CO-OP", "edition"), False, False, 0)
         header.pack_start(brand, False, False, 0)
         self.nav = {}
         group = None
@@ -214,8 +222,10 @@ class Launcher:
             picture = Gtk.Image.new_from_pixbuf(art) if art else Gtk.Box()
             picture.set_size_request(*CARD)
             content.pack_start(picture, False, False, 0)
-            words = box(spacing=5, start=14, end=14, top=12, bottom=14)
-            words.pack_start(label(title, "card-title"), False, False, 0)
+            words = box(spacing=2, start=12, end=12, top=4, bottom=12)
+            name = label(title, "card-title")
+            name.set_size_request(-1, 42)  # the display font falls back for spaces and hyphens, which changes the height
+            words.pack_start(name, False, False, 0)
             words.pack_start(label(text, "dim", wrap=True), False, False, 0)
             content.pack_start(words, False, False, 0)
             card.add(content)
@@ -228,7 +238,25 @@ class Launcher:
         self.details = Gtk.Stack()
         styled(self.details, "panel")
         self.details.add_named(label("In game: BATTLE  ›  Solo. Charon, Christmas, Nebula Storm, Conquest 3v3 and the "
-                                     "original tutorial are under Legacy Episodes.", "dim", wrap=True), "solo")
+                                     "original tutorial are under Legacy Episodes.", "dim"), "solo")
+        online = box(False, 14)
+        words = box(spacing=6)
+        words.set_valign(Gtk.Align.CENTER)
+        self.account_text = label("")
+        words.pack_start(self.account_text, False, False, 0)
+        self.account_note = label("", "dim")
+        words.pack_start(self.account_note, False, False, 0)
+        online.pack_start(words, True, True, 0)
+        self.sign_in = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.sign_in.connect("clicked", self.on_sign_in)
+        online.pack_end(self.sign_in, False, False, 0)
+        self.manual = Gtk.Button(label="Enter code", valign=Gtk.Align.CENTER)
+        self.manual.connect("clicked", self.on_manual_code)
+        online.pack_end(self.manual, False, False, 0)
+        discord = Gtk.Button(label="Community Discord", valign=Gtk.Align.CENTER)
+        discord.connect("clicked", lambda *_: self.open_link(online_account.BACKEND + "/discord.html"))
+        online.pack_end(discord, False, False, 0)
+        self.details.add_named(online, "online")
         host = Gtk.Grid(column_spacing=14, row_spacing=10)
         self.bind = Gtk.ComboBoxText()
         for address in self.core.local_ipv4_addresses():
@@ -262,8 +290,8 @@ class Launcher:
     def build_paks(self):
         view = styled(box(spacing=12), "panel")
         view.pack_start(label("EXTRA PAKS", "section"), False, False, 0)
-        view.pack_start(label("Event maps and mods in spacegame/Content/BootstrapperPaks. The patched game loads every "
-                              "enabled pak; the original game ignores this folder.", "dim"), False, False, 0)
+        view.pack_start(label("Event maps and mods in spacegame/Content/BootstrapperPaks. Enabled paks load with "
+                              "the patched game.", "dim"), False, False, 0)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.pak_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         scroller.add(self.pak_list)
@@ -373,6 +401,93 @@ class Launcher:
     def show_mode_options(self):
         self.details.set_visible_child_name(self.mode())
 
+    # ------------------------------------------------------------ online account
+
+    def stamp(self):
+        try:
+            return os.stat(self.account.path).st_mtime_ns
+        except OSError:
+            return 0
+
+    def show_account(self, note=""):
+        if self.account.token:
+            self.account_text.set_text("Signed in as " + self.account.name if self.account.name else "Checking the sign-in…")
+            self.sign_in.set_label("Sign out")
+        else:
+            self.account_text.set_text("Sign in with Discord to play on the community servers.")
+            self.sign_in.set_label("Sign in with Discord")
+        self.account_note.set_text(note or ("In game: BATTLE  ›  Online. Match times are arranged on the community Discord."
+                                            if self.account.token else "Only your basic Discord profile is shared with the community server."))
+        self.manual.set_visible(not self.account.token)
+
+    def watch_sign_in(self):
+        """The browser link is delivered to a second process, which stores it for this window."""
+        if self.stamp() != self.account_stamp and not self.busy:
+            self.account.load()
+            self.account_stamp = self.stamp()
+            self.show_account()
+            if self.account.token and not self.account.name:
+                self.mode_buttons["online"].set_active(True)
+                self.window.present()
+                self.verify_account()
+        return True
+
+    def verify_account(self):
+        def run():
+            note = ""
+            try:
+                note = str(self.account.check())
+            except (online_account.SignInError, online_account.BackendError) as error:
+                note = str(error).replace("\n", " ")
+            GLib.idle_add(finish, note)
+
+        def finish(note):
+            self.account_stamp = self.stamp()
+            self.show_account(note)
+        threading.Thread(target=run, daemon=True).start()
+
+    def on_sign_in(self, *_):
+        if self.account.token:
+            self.account.sign_out()
+            self.account_stamp = self.stamp()
+            self.show_account()
+            return
+        try:
+            online_account.register_link_handler()
+            self.account.begin()
+        except OSError as error:
+            self.message("Could not prepare the sign-in", str(error))
+            return
+        self.show_account("Finish signing in with your browser and allow it to open this launcher.")
+        self.open_link(online_account.SIGN_IN_URL)
+
+    def on_manual_code(self, *_):
+        dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, buttons=Gtk.ButtonsType.OK_CANCEL,
+                                   text="Enter the sign-in code", title=self.core.APP,
+                                   secondary_text="Use this if the browser cannot open the launcher. Get the code at\n"
+                                                  + online_account.MANUAL_URL)
+        entry = Gtk.Entry(visibility=False, activates_default=True)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.get_message_area().add(entry)
+        dialog.show_all()
+        accepted, code = dialog.run() == Gtk.ResponseType.OK, entry.get_text().strip()
+        dialog.destroy()
+        if not accepted:
+            return
+        if not online_account.valid_token(code):
+            self.message("That is not a valid code", "Copy the whole code from the sign-in page.")
+            return
+        self.account.save(code)
+        self.account_stamp = self.stamp()
+        self.show_account()
+        self.verify_account()
+
+    def open_link(self, url):
+        try:
+            Gio.AppInfo.launch_default_for_uri(url, None)
+        except GLib.Error as error:
+            self.message("Could not open the browser", "%s\n%s" % (url, error.message))
+
     # ------------------------------------------------------------ events
 
     def on_tab(self, tab, name):
@@ -421,6 +536,9 @@ class Launcher:
             return
         options = self.collect()
         self.core.save_settings(options)
+        if self.installed() and options["mode"] == "online" and not self.account.token:
+            self.on_sign_in()
+            return
         if not self.installed():
             self.work(lambda: self.core.patch_game(self.game), "Installing…", "play")
         else:
@@ -450,6 +568,9 @@ class Launcher:
             if pulse:
                 GLib.source_remove(pulse)
             self.busy = False
+            self.account.load()
+            self.account_stamp = self.stamp()
+            self.show_account()
             self.refresh()
             self.window.present()
             self.stack.set_visible_child_name(page if self.installed() else "setup")
@@ -496,7 +617,7 @@ class Launcher:
 
     def on_close(self, *_):
         if self.busy:
-            self.message("Fractured Space is still running", "Close the game first; the launcher is its local server.")
+            self.message("Fractured Space is still running", "Close the game first.")
             return True
         self.save()
         Gtk.main_quit()
@@ -505,6 +626,11 @@ class Launcher:
 
 def run(core, options):
     GLib.set_prgname("fractured-space-offline")
+    lock = core.window_lock()
+    if lock is None:
+        core.show_error("The launcher is already open.")
+        return 1
     Launcher(core, options)
     Gtk.main()
+    lock.close()
     return 0

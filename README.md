@@ -1,10 +1,20 @@
 # Fractured Space Offline
 
-Play **Fractured Space** offline against bots, using a local server that emulates the official backend service (Fireline), which was shut down in 2019.
+Play **Fractured Space** again on Windows and Linux: offline against bots, in co-op with friends, or online on the community servers. One launcher does it all.
 
-Everything needed is in this repository. The installer does not download anything.
+![Fractured Space Offline launcher](docs/images/launcher.png)
 
-## Installation
+| Mode | What you get | Account |
+|---|---|---|
+| **Solo vs AI** | Conquest, Frontline, Legacy Episodes and the Charon, Christmas and Nebula Storm events, fully offline | None |
+| **Online** | The community servers run by the Fractured Space community | Discord |
+| **Host / Join co-op** | Your own match with up to four friends over LAN or VPN (experimental) | None |
+
+Offline modes use a local server that emulates the official backend service (Fireline), which was shut down in 2019.
+
+**[Download the latest release](https://github.com/kroryan/fractured-space-offline/releases/latest)**. Everything needed is in this repository; the installers do not download anything.
+
+## Windows
 
 1. Install **Fractured Space** from Steam (free; it is still available in Steam libraries).
 2. Download **`FracturedSpaceOfflineSetup.exe`** from [Releases](https://github.com/kroryan/fractured-space-offline/releases/latest).
@@ -18,7 +28,7 @@ The installer:
 - Creates shortcuts and an entry in *Settings → Apps* to uninstall it. When uninstalling, you can choose whether to restore the original game files.
 - Tells Windows not to upscale the game on high-DPI screens.
 
-It works fully offline and needs no administrator rights. It does not install certificates or modify the `hosts` file.
+Offline play works without a connection, and the installer needs no administrator rights. It does not install certificates or modify the `hosts` file.
 
 Windows SmartScreen may warn about the installer because it is not code-signed. Click *More info → Run anyway*.
 
@@ -40,9 +50,28 @@ Open **Fractured Space Offline** from the applications menu. It finds the game a
 - **Setup** selects the Proton version and can restore the original game files.
 - The window needs GTK 3 and PyGObject (installed by the `.deb`, present on SteamOS and most desktops). Without them the launcher falls back to zenity or kdialog dialogs.
 
-Command line: `--solo`, `--host`, `--join IP`, `--safe-mode`, `--patch-only`, `--restore`, `--server-only`.
+Command line: `--solo`, `--online`, `--host`, `--join IP`, `--safe-mode`, `--patch-only`, `--restore`, `--server-only`.
 
 Overrides: `FSO_GAME_DIR`, `FSO_PROTON`, `FSO_PORT`, and `FSO_USE_RUNTIME=0` to bypass the Steam Linux Runtime container. Logs are in `~/.local/share/fractured-space-offline`: `requests.log` and `logs/last-launch.log`.
+
+## Online play
+
+![Online mode](docs/images/launcher-online.png)
+
+1. Choose **Online** and click **Sign in with Discord**. Your browser opens; let it open the launcher when it asks.
+2. Click **Play**. In game, go to **Battle → Online**.
+
+Matches are arranged on the [community Discord](https://lifeline.returnvector.net/discord.html). If the browser cannot open the launcher, use **Enter code**.
+
+- The backend at `lifeline.returnvector.net` and the sign-in service are run by the community, not by this project. They come from [Tigerhacker's Fractured Space Bootstrapper](https://github.com/Tigerhacker/fractured-bootstrapper).
+- Signing in shares your basic Discord profile (name, ID and avatar) with that server. The sign-in is stored for your user only (encrypted on Windows) and is never used in offline modes. **Sign out** deletes it.
+- The F1 menu and trainer are never loaded online. Offline progress and statistics stay separate from your online account.
+
+## Extra paks
+
+![Extra paks](docs/images/launcher-paks.png)
+
+Event maps and mods live in `spacegame/Content/BootstrapperPaks`. Turn each one on or off, or use *Safe mode* to start without any of them.
 
 ## How it works
 
@@ -75,7 +104,7 @@ On Windows, **F1** opens a menu rendered inside the game using DirectX 11. It in
 ### Limitations
 - Inventory and unlocks come from a recorded account. Personal combat history starts empty; supported profile updates are saved per player.
 - The store and purchases do not work.
-- To play online with the community, use the [Fractured Space Bootstrapper](https://github.com/Tigerhacker/fractured-bootstrapper). The offline launcher has its own app directory and marker, and reuses the shared game patch when its hashes match. If a different Bootstrapper patch is present, the installer stops instead of overwriting it.
+- The launcher can share a game folder with the [Fractured Space Bootstrapper](https://github.com/Tigerhacker/fractured-bootstrapper), but each one reapplies its own patch. This launcher has its own app directory and marker, and reuses the shared game patch when its hashes match. If a different Bootstrapper patch is present, the installer stops instead of overwriting it.
 
 ## Repository layout
 
@@ -89,9 +118,9 @@ On Windows, **F1** opens a menu rendered inside the game using DirectX 11. It in
 | `server/responses.json` | Recorded `api.fireteam.net` responses (from refireline) |
 | `server/fireline_emu.py` | Alternative Python/Flask version of the server |
 | `patch/` | Client patch files (modified game executable, `BP.pak` and UI scripts) |
-| `src/Launcher/LauncherWindow.cs`, `ExtraPaks.cs`, `SteamPresence.cs` | Windows launcher window, extra paks, Steam "now playing" |
+| `src/Launcher/LauncherWindow.cs`, `ExtraPaks.cs`, `SteamPresence.cs`, `OnlineAccount.cs` | Windows launcher window, extra paks, Steam "now playing", online sign-in |
 | `linux/fso_linux.py` | Linux launcher: Steam/Proton detection, patching, local server |
-| `linux/launcher_gtk.py`, `linux/bootstrapper_paks.py` | Linux launcher window and extra paks |
+| `linux/launcher_gtk.py`, `linux/bootstrapper_paks.py`, `linux/online_account.py` | Linux launcher window, extra paks and online sign-in |
 | `linux/build_packages.py` | Builds the `.deb`, `.tar.gz` and AppImage |
 | `linux/AppRun`, `linux/*.desktop` | AppImage entry point and desktop entry |
 | `linux/mksquashfs.py` | Minimal SquashFS writer, so the AppImage can be built on any OS |

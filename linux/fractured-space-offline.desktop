@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Fractured Space Offline
-Comment=Play Fractured Space offline against bots
+Comment=Play Fractured Space offline, in co-op or on the community servers
 Exec=AppRun
 Icon=fractured-space-offline
 Categories=Game;

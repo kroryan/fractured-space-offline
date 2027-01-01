@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fractured Space Offline - Linux launcher.
+"""Fractured Space Offline - Linux launcher (offline, co-op and community servers).
 
 - Finds the Fractured Space install in your Steam libraries
 - Applies the client patch (from ../patch, verified by SHA-256; originals backed up)
@@ -11,7 +11,7 @@ Only needs Python 3.7+ (standard library). The launcher window uses GTK 3 when
 PyGObject is installed; zenity/kdialog dialogs are the fallback.
 
 Options:
-  --solo | --host | --join IP   skip the launcher window
+  --solo | --online | --host | --join IP   skip the launcher window
   --safe-mode                   start without any extra paks
   --restore                     put the original game files back
   --server-only                 run only the local server
@@ -24,6 +24,7 @@ Environment overrides:
 """
 import argparse
 import atexit
+import fcntl
 import glob
 import uuid
 import base64
@@ -47,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_store import ProfileStore, MatchRecorder
 from proton_support import case_path, launch_command
 import bootstrapper_paks
+import online_account
 
 APP = "Fractured Space Offline"
 APPID = "310380"
@@ -217,7 +219,7 @@ def choose_mode():
         log("No GTK, zenity or kdialog found; defaulting to solo mode.")
         return {"mode": "solo"}
     options = {"mode": dialog_choice("Choose a game mode", [
-        ("solo", "Play solo vs bots"), ("host", "Create co-op game"), ("join", "Join co-op game")],
+        ("solo", "Play solo vs bots"), ("online", "Play on the community servers"), ("host", "Create co-op game"), ("join", "Join co-op game")],
         last.get("mode", "solo"))}
     if not options["mode"]:
         return None
@@ -913,11 +915,11 @@ def join_host(host, player_id):
     return response["id"], int(response.get("team", 2))
 
 
-def write_launch_flag(game, safe_mode):
-    """Tell the game's mode picker that this session is offline and which episodes are installed."""
+def write_launch_flag(game, safe_mode, offline=True):
+    """Tell the game's mode picker whether this session is offline and which episodes are installed."""
     path = resolve_dest(game, "spacegame/Content/UIResources/frontend/views/gamemodes/bootstrapper-launch.json")
     with open(path, "w", encoding="utf-8") as stream:
-        json.dump({"offline": True, "check": "http://127.0.0.1:%d/bootstrapper/launch-check" % PORT,
+        json.dump({"offline": offline, "check": "http://127.0.0.1:%d/bootstrapper/launch-check" % PORT,
                    "nonce": LAUNCH_NONCE, "events": bootstrapper_paks.event_episodes(game, PATCH, safe_mode)}, stream)
 
     def clear():
@@ -933,7 +935,7 @@ def write_launch_flag(game, safe_mode):
 
 def session_environment(options, lib, roots, compat, player_id, team):
     env = dict(os.environ)
-    for name in ("FSO_COOP_MODE", "FSO_COOP_HOST", "FSO_COOP_TEAM", "FSO_SERVER_URL_EXTRA"):
+    for name in ("FSO_COOP_MODE", "FSO_COOP_HOST", "FSO_COOP_TEAM", "FSO_SERVER_URL_EXTRA", "FSO_PLAYER_ID"):
         env.pop(name, None)
     env.update({
         "STEAM_COMPAT_DATA_PATH": compat,
@@ -941,8 +943,9 @@ def session_environment(options, lib, roots, compat, player_id, team):
         "SteamAppId": APPID,
         "SteamGameId": APPID,
         "OPENSSL_ia32cap": ":~0x20000000",
-        "FSO_PLAYER_ID": player_id,
     })
+    if options["mode"] != "online":
+        env["FSO_PLAYER_ID"] = player_id
     if options["mode"] == "host":
         party, mine = options["party_size"], options["host_team_size"]
         env.update({"FSO_COOP_MODE": "host", "FSO_COOP_TEAM": "1",
@@ -956,7 +959,7 @@ def session_environment(options, lib, roots, compat, player_id, team):
 
 def validate_options(options):
     mode = options["mode"]
-    if mode != "solo" and not os.path.isfile(os.path.join(DATA_DIR, "spserver-wrapper.exe")):
+    if mode in ("host", "join") and not os.path.isfile(os.path.join(DATA_DIR, "spserver-wrapper.exe")):
         fail("This build does not include spserver-wrapper.exe, which co-op needs. See Building in the README.")
     if mode == "host":
         options["party_size"] = int(options.get("party_size") or 2)
@@ -973,7 +976,7 @@ def validate_options(options):
 def launch(options, status=lambda percent, text: None, approve=ask_join_approval):
     """Patch and run the game for one session; returns when the game closes.
 
-    options: mode (solo/host/join), host_ip, bind_ip, party_size, host_team_size,
+    options: mode (solo/online/host/join), host_ip, bind_ip, party_size, host_team_size,
     safe_mode, proton (path to a 'proton' script) and use_runtime.
     """
     global ACTIVE_IDENTITY, PORT
@@ -994,6 +997,16 @@ def launch(options, status=lambda percent, text: None, approve=ask_join_approval
              "Install one from Steam (e.g. 'Proton 9.0' in the Tools section of your library), "
              "or set FSO_PROTON=/path/to/Proton")
     log("Proton: " + proton)
+    online = options["mode"] == "online"
+    account = online_account.Account(STATE_DIR) if online else None
+    if online:
+        status(10, "Signing in to the community server…")
+        try:
+            notice = account.check()
+        except (online_account.SignInError, online_account.BackendError) as error:
+            fail(str(error))
+        if notice:
+            log("Community server: " + str(notice))
 
     closers = []
     try:
@@ -1032,17 +1045,22 @@ def launch(options, status=lambda percent, text: None, approve=ask_join_approval
         except Exception as error:  # never block the launch on this
             log("Display config failed: %s" % error)
 
-        status(55, "Starting the local server…")
-        PORT = int(os.environ.get("FSO_PORT", "0"))
-        server = start_server()
-        closers.append(server.server_close)
-        closers.append(server.shutdown)
-        clear_flag = write_launch_flag(game, safe_mode)
+        if online:
+            # No local server, match recorder or personal profile: the community backend owns this account.
+            backend, sign_in = online_account.BACKEND, account.token
+        else:
+            status(55, "Starting the local server…")
+            PORT = int(os.environ.get("FSO_PORT", "0"))
+            server = start_server()
+            closers.append(server.server_close)
+            closers.append(server.shutdown)
+            backend, sign_in = "http://127.0.0.1:%d" % PORT, "offline"
+        clear_flag = write_launch_flag(game, safe_mode, offline=not online)
         closers.append(clear_flag)
         atexit.register(clear_flag)
 
         libraries = list(dict.fromkeys(l for root in roots for l in library_folders(root)))
-        game_args = ["-flhost=http://127.0.0.1:%d" % PORT, "-discord=offline", "-culture=en-GB"]
+        game_args = ["-flhost=" + backend, "-discord=" + sign_in, "-culture=en-GB"]
         if safe_mode:
             game_args.append(bootstrapper_paks.SAFE_MODE_ARG)
         try:
@@ -1052,16 +1070,17 @@ def launch(options, status=lambda percent, text: None, approve=ask_join_approval
         except RuntimeError as error:
             fail(str(error))
         status(70, "Starting Proton…")
-        run_game(args, env, game, compat, status)
+        run_game(args, env, game, compat, status, record=not online)
     finally:
         for close in reversed(closers):
             close()
     log("Game closed.")
 
 
-def run_game(args, env, game, compat, status):
+def run_game(args, env, game, compat, status, record=True):
     recorder = MatchRecorder(os.path.join(compat, "pfx", "drive_c", "users", "steamuser", "AppData", "Local",
                                           "spacegame", "Saved", "FracturedSpace", "fso-results.json"), PROFILE, log)
+    poll = recorder.poll if record else lambda: None
     logs_dir = os.path.join(STATE_DIR, "logs")
     os.makedirs(logs_dir, exist_ok=True)
     log_path = os.path.join(logs_dir, "last-launch.log")
@@ -1079,24 +1098,44 @@ def run_game(args, env, game, compat, status):
             if not started and game_running():
                 started = True
                 status(100, "Fractured Space is running")
-            recorder.poll()
+            poll()
             time.sleep(1)
-        recorder.poll()
+        poll()
     if not started and process.returncode:
         fail("Proton stopped before the game started (code %d).\nSee %s" % (process.returncode, log_path))
 
 
 # ---------------------------------------------------------------- main
 
+def window_lock():
+    """Held while the launcher window is open. Returns None if another window holds it."""
+    stream = open(os.path.join(STATE_DIR, "window.lock"), "w")
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return stream
+    except OSError:
+        stream.close()
+        return None
+
+
+def launcher_window_open():
+    lock = window_lock()
+    if lock:
+        lock.close()
+    return lock is None
+
+
 def parse_arguments(argv):
     parser = argparse.ArgumentParser(description="Play Fractured Space offline through Proton.")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--solo", action="store_true", help="start solo without the launcher window")
+    action.add_argument("--online", action="store_true", help="play on the community servers with the signed-in account")
     action.add_argument("--host", action="store_true", help="host co-op with the last used settings")
     action.add_argument("--join", metavar="IP", help="join a co-op host")
     action.add_argument("--patch-only", action="store_true", help="apply the game patch and exit")
     action.add_argument("--restore", action="store_true", help="put the original game files back")
     action.add_argument("--server-only", action="store_true", help="run only the local server")
+    parser.add_argument("link", nargs="?", help=argparse.SUPPRESS)  # fracturedspace:// sign-in link
     parser.add_argument("--safe-mode", action="store_true", default=None, help="start without any extra paks")
     return parser.parse_args(argv)
 
@@ -1104,8 +1143,18 @@ def parse_arguments(argv):
 def main(argv=None):
     args = parse_arguments(sys.argv[1:] if argv is None else argv)
     os.makedirs(STATE_DIR, exist_ok=True)
+    if args.link:
+        accepted = online_account.Account(STATE_DIR).accept_link(args.link)
+        if launcher_window_open():
+            return 0  # the open window picks the sign-in up
+        if not accepted:
+            show_error("This sign-in link was not requested by the launcher or has expired.\n"
+                       "Open the launcher, choose Online and sign in again.")
+            return 1
     open(LOG, "w").close()
     options = load_settings()
+    if args.link:
+        options["mode"] = "online"
     # Logout or "kill": leave through the normal cleanup instead of dying half way.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     if args.safe_mode:
@@ -1120,8 +1169,8 @@ def main(argv=None):
                 fail("Fractured Space was not found in your Steam libraries.")
             (restore_game if args.restore else patch_game)(game)
             return 0
-        if args.solo or args.host or args.join:
-            options.update(mode="solo" if args.solo else "host" if args.host else "join")
+        if args.solo or args.online or args.host or args.join:
+            options.update(mode="solo" if args.solo else "online" if args.online else "host" if args.host else "join")
             if args.join:
                 options["host_ip"] = args.join
         else:

@@ -22,13 +22,13 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Fractured Space Offline Setup")]
 [assembly: AssemblyProduct("Fractured Space Offline")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 static class Setup
 {
     public const string AppName = "Fractured Space Bootstrapper Offline";
-    public const string AppVersion = "1.6.0";
+    public const string AppVersion = "1.7.0";
     public const string AppExe = "FracturedSpaceBootstrapperOffline.exe";
     public const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FracturedSpaceBootstrapperOffline";
     public const string DpiKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
@@ -249,6 +249,17 @@ static class Setup
             }
         }
 
+        try
+        {
+            // Sign-in links: remove the handler only if it is ours, not the online Bootstrapper's.
+            const string linkKey = @"Software\Classes\fracturedspace";
+            string command = null;
+            using (var k = Registry.CurrentUser.OpenSubKey(linkKey + @"\shell\open\command"))
+                if (k != null) command = k.GetValue("") as string;
+            if (command != null && command.IndexOf(InstallDir, StringComparison.OrdinalIgnoreCase) >= 0)
+                Registry.CurrentUser.DeleteSubKeyTree(linkKey, false);
+        }
+        catch { }
         try { File.Delete(DesktopLnk); } catch { }
         try { File.Delete(StartLnk); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(RegKey, false); } catch { }

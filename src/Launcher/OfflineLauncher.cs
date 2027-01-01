@@ -18,8 +18,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Fractured Space Bootstrapper Offline")]
 [assembly: System.Reflection.AssemblyProduct("Fractured Space Bootstrapper Offline")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 
 static class OfflineLauncher
 {
@@ -40,7 +40,7 @@ static class OfflineLauncher
     static readonly string menuToken = Guid.NewGuid().ToString("N");
     static readonly string launchNonce = Guid.NewGuid().ToString("N");
     static readonly object logLock = new object();
-    enum PlayMode { Solo, Host, Join }
+    enum PlayMode { Solo, Host, Join, Online } // saved as a number: append only
     static PlayMode selectedMode = PlayMode.Solo;
     static string selectedHost = "";
     static string selectedBindIp = "0.0.0.0";
@@ -48,6 +48,7 @@ static class OfflineLauncher
     static int hostTeamSize = 2;
     static int assignedTeam = 1;
     static bool safeMode;
+    static OnlineAccount account;
 
     class Canned { public int Status; public byte[] Body; public string ObjectId; }
 
@@ -59,13 +60,37 @@ static class OfflineLauncher
         logPath = Path.Combine(appDir, "requests.log");
         int port = 0;
         bool serveOnly = false;
+        string link = null;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--serve-only") serveOnly = true;
+            else if (OnlineAccount.IsLink(args[i])) link = args[i];
             else if (args[i] == "--port" && i + 1 < args.Length) port = int.Parse(args[++i]);
         }
 
-        if (!serveOnly && !ChooseMode(appDir)) return 0;
+        account = new OnlineAccount(appDir);
+        bool firstWindow;
+        using (var window = new Mutex(true, "FracturedSpaceOfflineWindow", out firstWindow))
+        {
+            if (link != null)
+            {
+                bool accepted = account.AcceptLink(link);
+                if (!firstWindow) return 0; // the open window picks the sign-in up
+                if (!accepted)
+                {
+                    Fail("This sign-in link was not requested by the launcher or has expired.\nOpen the launcher, choose Online and sign in again.");
+                    return 1;
+                }
+                try { File.WriteAllText(Path.Combine(appDir, "launcher-mode.txt"), ((int)PlayMode.Online).ToString()); } catch { }
+            }
+            if (!serveOnly && !ChooseMode(appDir)) return 0;
+        }
+        bool online = !serveOnly && selectedMode == PlayMode.Online;
+        if (online)
+        {
+            try { string notice = account.Check(); if (notice.Length > 0) MessageBox.Show(notice, Title); }
+            catch (Exception ex) { Fail(ex.Message); return 1; }
+        }
 
         bool created;
         using (var mutex = new Mutex(true, "FracturedSpaceBootstrapperOffline_" + port, out created))
@@ -137,7 +162,7 @@ static class OfflineLauncher
             string gameRoot = FindGame(appDir);
             if (gameRoot == null) { Fail(("Fractured Space was not found in your Steam libraries.")); return 1; }
             string exe = Path.Combine(gameRoot, @"spacegame\Binaries\Win64\Fractured Space.exe");
-            if (selectedMode != PlayMode.Solo && !File.Exists(Path.Combine(gameRoot, @"spacegame\Binaries\Win64\spserver_original.exe")))
+            if ((selectedMode == PlayMode.Host || selectedMode == PlayMode.Join) && !File.Exists(Path.Combine(gameRoot, @"spacegame\Binaries\Win64\spserver_original.exe")))
             {
                 Fail(("The server wrapper is not installed. Run the installer again."));
                 return 1;
@@ -157,7 +182,8 @@ static class OfflineLauncher
                 return 1;
             }
 
-            if (selectedMode != PlayMode.Join) {
+            // Never load the trainer or the F1 menu on the community servers.
+            if (!online && selectedMode != PlayMode.Join) {
                 trainer = new TrainerBridge();
                 trainer.Start(appDir, gameRoot);
                 AppDomain.CurrentDomain.ProcessExit += (sender, e) => trainer.Dispose();
@@ -166,7 +192,7 @@ static class OfflineLauncher
             string launchFlag = Path.Combine(gameRoot, @"spacegame\Content\UIResources\frontend\views\gamemodes\bootstrapper-launch.json");
             try {
                 File.WriteAllText(launchFlag, new JavaScriptSerializer().Serialize(new {
-                    offline = true, check = "http://127.0.0.1:" + port + "/bootstrapper/launch-check", nonce = launchNonce,
+                    offline = !online, check = "http://127.0.0.1:" + port + "/bootstrapper/launch-check", nonce = launchNonce,
                     events = ExtraPaks.EventEpisodes(gameRoot, safeMode) }));
             } catch (Exception ex) { Fail("Could not write offline launch state: " + ex.Message); return 1; }
             AppDomain.CurrentDomain.ProcessExit += (sender, e) => ClearLaunchFlag(launchFlag);
@@ -177,10 +203,11 @@ static class OfflineLauncher
                 Application.DoEvents();
 
             var psi = new ProcessStartInfo(exe,
-                "-flhost=http://127.0.0.1:" + port + " -discord=offline -culture=en-GB" + (safeMode ? " " + ExtraPaks.SafeModeArg : ""));
+                (online ? "-flhost=" + OnlineAccount.Backend + " -discord=" + account.Token
+                        : "-flhost=http://127.0.0.1:" + port + " -discord=offline") + " -culture=en-GB" + (safeMode ? " " + ExtraPaks.SafeModeArg : ""));
             psi.WorkingDirectory = Path.GetDirectoryName(exe);
             psi.UseShellExecute = false;
-            psi.EnvironmentVariables["FSO_OFFLINE_MENU"] = port + ":" + menuToken;
+            if (!online) psi.EnvironmentVariables["FSO_OFFLINE_MENU"] = port + ":" + menuToken;
             psi.EnvironmentVariables["SteamAppId"] = "310380";
             psi.EnvironmentVariables["OPENSSL_ia32cap"] = ":~0x20000000";
             if (selectedMode == PlayMode.Host) psi.EnvironmentVariables["FSO_COOP_MODE"] = "host";
@@ -206,10 +233,10 @@ static class OfflineLauncher
                 {
                     while (!game.HasExited && game.MainWindowHandle == IntPtr.Zero) { Thread.Sleep(500); game.Refresh(); Application.DoEvents(); }
                     progress.Close();
-                    try { OverlayLoader.Load(game, Path.Combine(appDir, "fso_offline_menu.dll")); }
+                    if (!online) try { OverlayLoader.Load(game, Path.Combine(appDir, "fso_offline_menu.dll")); }
                     catch (Exception overlayError) { Log("F1 menu failed: " + overlayError.Message); }
-                    while (!game.HasExited) { recorder.Poll(); Application.DoEvents(); Thread.Sleep(100); game.Refresh(); }
-                    recorder.Poll();
+                    while (!game.HasExited) { if (!online) recorder.Poll(); Application.DoEvents(); Thread.Sleep(100); game.Refresh(); }
+                    if (!online) recorder.Poll(); // online results belong to the community backend
                 }
                 progress.Close();
             }
@@ -270,7 +297,7 @@ static class OfflineLauncher
         catch { expectedPlayers = 2; hostTeamSize = 2; }
         string safeFile = Path.Combine(appDir, "safe-mode.txt");
         using (var window = new LauncherWindow(Title, FindGame(appDir), last, expectedPlayers, hostTeamSize,
-            File.Exists(safeFile), LocalAddresses()))
+            File.Exists(safeFile), LocalAddresses(), account))
         {
             if (window.ShowDialog() != DialogResult.OK) return false;
             selectedMode = (PlayMode)window.Mode;

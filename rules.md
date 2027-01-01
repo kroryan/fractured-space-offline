@@ -42,7 +42,7 @@ Use `tools/bootstrapper-lock.json` and `docs/bootstrapper-updates.md` as the rev
 
 `spserver.exe` from the release belongs at `spserver_original.exe`, behind the co-op wrapper. Event paks go in `BootstrapperPaks`, the only folder the patch may create.
 
-Retire overlay PAKs when their assets are incorporated upstream, including removal from both installer manifests and recovery-safe retirement in existing installs. Never copy the online Bootstrapper application directory or import Discord authentication, avatar services or Electron updater requirements into the offline launcher. Keep the published-client hashes, platform manifests, notices and changelog in sync; build Windows/Linux and run payload, profile, UI and relevant native loading checks before a stable release.
+Retire overlay PAKs when their assets are incorporated upstream, including removal from both installer manifests and recovery-safe retirement in existing installs. Never copy the online Bootstrapper application directory or import avatar services or Electron updater requirements into the launcher. Online mode is a separate, opt-in mode: offline and co-op sessions must never contact the community backend or read its sign-in, and the trainer, F1 menu and match recorder must never load in online sessions. Keep the published-client hashes, platform manifests, notices and changelog in sync; build Windows/Linux and run payload, profile, UI and relevant native loading checks before a stable release.
 
 ## Dreadnought launcher and Fractured Space trainer reference
 

@@ -50,7 +50,7 @@ def copy_lf(src, dst):
 def stage(share):
     """Copy the launcher, its data and the client patch: the same files in every Linux package."""
     os.makedirs(os.path.join(share, "patch"), exist_ok=True)
-    for name in ("fso_linux.py", "launcher_gtk.py", "bootstrapper_paks.py", "profile_store.py", "proton_support.py"):
+    for name in ("fso_linux.py", "launcher_gtk.py", "bootstrapper_paks.py", "online_account.py", "profile_store.py", "proton_support.py"):
         copy_lf(os.path.join(LINUX, name), os.path.join(share, name))
     shutil.copyfile(os.path.join(ROOT, "server", "responses.json"), os.path.join(share, "responses.json"))
     for name in ("LICENSE", "NOTICE.md"):

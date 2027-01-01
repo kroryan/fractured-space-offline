@@ -25,7 +25,7 @@ CSC_DLL=$(ls "$T"/dotnet/sdk/*/Roslyn/bincore/csc.dll 2>/dev/null | tail -1 || t
 csc() {  # same compiler settings as build.ps1 (C# 5, .NET Framework 4)
     local refs=() name
     for name in mscorlib System System.Core System.Drawing System.Windows.Forms System.Web.Extensions System.Web \
-                System.IO.Compression System.IO.Compression.FileSystem Microsoft.CSharp; do refs+=("-r:$REF/$name.dll"); done
+                System.IO.Compression System.IO.Compression.FileSystem Microsoft.CSharp System.Security; do refs+=("-r:$REF/$name.dll"); done
     "$T/dotnet/dotnet" "$CSC_DLL" -nologo -noconfig -nostdlib -langversion:5 -optimize+ "${refs[@]}" "$@"
 }
 
@@ -47,7 +47,7 @@ if [ "${1:-}" != "--linux" ]; then
     sha256sum "patch/Fractured Space.exe" | cut -d' ' -f1 | tr -d '\n' > "$OBJ/game-exe.sha256"
     csc -target:winexe -platform:x64 "-out:$OBJ/launcher.exe" -win32icon:assets/app.ico \
         "-resource:$OBJ/game-exe.sha256,game-exe.sha256" \
-        src/Launcher/{OfflineLauncher,CoopAdmission,UdpRelay,ProfileStore,MatchRecorder,OverlayLoader,TrainerBridge,LauncherWindow,ExtraPaks,SteamPresence}.cs
+        src/Launcher/{OfflineLauncher,CoopAdmission,UdpRelay,ProfileStore,MatchRecorder,OverlayLoader,TrainerBridge,LauncherWindow,ExtraPaks,SteamPresence,OnlineAccount}.cs
     rm -f "$OBJ/trainer.zip"
     (cd src/Trainer && python3 -m zipfile -c "$OBJ/trainer.zip" *)
     resources=()

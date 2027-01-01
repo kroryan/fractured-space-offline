@@ -25,11 +25,11 @@ Recommends: x11-xserver-utils
 Installed-Size: {size}
 Maintainer: kroryan <kroryan@users.noreply.github.com>
 Homepage: https://github.com/kroryan/fractured-space-offline
-Description: Play Fractured Space offline through Steam and Proton
+Description: Play Fractured Space offline and on community servers
  Launcher and local server for the discontinued game Fractured Space.
  Finds the Steam installation and its Proton prefix, applies the community
- patch with backups of the original files, and runs matches against bots
- or co-op with friends. Requires the game from Steam.
+ patch with backups of the original files, and runs matches against bots,
+ co-op with friends or online play on the community servers. Requires the game from Steam.
 """
 
 
@@ -75,9 +75,9 @@ name=fractured-space-offline
 apps="$prefix/share/applications"
 remove() {
     rm -rf "$prefix/share/$name/patch" "$prefix/share/$name/__pycache__"
-    for file in fso_linux.py launcher_gtk.py bootstrapper_paks.py profile_store.py proton_support.py responses.json \\
+    for file in fso_linux.py launcher_gtk.py bootstrapper_paks.py online_account.py profile_store.py proton_support.py responses.json \\
                 spserver-wrapper.exe LICENSE NOTICE.md; do rm -f "$prefix/share/$name/$file"; done
-    rm -f "$prefix/bin/$name" "$apps/$name.desktop" "$prefix/share/icons/hicolor/256x256/apps/$name.png"
+    rm -f "$prefix/bin/$name" "$apps/$name.desktop" "$apps/$name-sign-in.desktop" "$prefix/share/icons/hicolor/256x256/apps/$name.png"
 }
 if [ "$1" = "--uninstall" ]; then
     remove

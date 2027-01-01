@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 — Online play on the community servers
+
+- Added an Online mode on Windows and Linux. It signs in with Discord through the community backend (`lifeline.returnvector.net`) like the Fractured Space Bootstrapper, checks the sign-in before each launch and starts the game against that backend.
+- Sign-in links are accepted only after starting a sign-in from the launcher, so a web page cannot switch the account. The sign-in is stored for the current user only, encrypted on Windows, and can be removed with Sign out.
+- The F1 menu, trainer, local server and match recorder are not loaded in online sessions. Offline sessions never contact the backend.
+- Added screenshots and an overview of the modes to the README.
+
+### Verification limits
+
+- The sign-in link, storage, rejection of an invalid sign-in by the real backend and the launch arguments were tested. Signing in with a real Discord account and playing an online match were not.
+
 ## 1.6.0 — Bootstrapper 2.1.2, new launcher and Linux packages
 
 - Integrated the published Tigerhacker/fractured-bootstrapper v2.1.2 patch: the `BootstrapperPaks` folder in the client and `spserver.exe`, the restored Charon and Christmas event maps, new Legacy Episodes (Charon, Christmas, Nebula Storm, Conquest 3v3 and the original tutorial), and the Nebula Storm stripes on the minimap. Offline statistics hooks, server ordering and the drafting UI are preserved.

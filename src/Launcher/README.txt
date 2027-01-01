@@ -15,6 +15,9 @@ To play against bots: Battle -> Solo. Event maps are under Legacy Episodes.
 "Extra paks" lists the event maps and any mods in
 spacegame\Content\BootstrapperPaks. Safe mode starts the game without them.
 
+To play on the community servers, choose Online and sign in with Discord.
+The F1 menu is not available there. Offline progress stays separate.
+
 To host co-op, select the host mode and choose the total number of human players
 and how many humans should be on your team. Approved guests are assigned to the
 remaining team slots. Guests select Join and enter the host's VPN or LAN address.
@@ -28,7 +31,6 @@ Limitations
 - Co-op uses the local dedicated-server wrapper and requires TCP 8090 and UDP
   7777 between players. Team assignment is sent with the Unreal join URL; the
   game may override it and has not been validated with two live clients.
-- To play on the community online servers use the Fractured Space Bootstrapper.
 
 Files
 -----
