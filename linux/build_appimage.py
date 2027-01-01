@@ -47,10 +47,27 @@ def copy_lf(src, dst):
         fh.write(data)
 
 
+def stage(share):
+    """Copy the launcher, its data and the client patch: the same files in every Linux package."""
+    os.makedirs(os.path.join(share, "patch"), exist_ok=True)
+    for name in ("fso_linux.py", "launcher_gtk.py", "bootstrapper_paks.py", "profile_store.py", "proton_support.py"):
+        copy_lf(os.path.join(LINUX, name), os.path.join(share, name))
+    shutil.copyfile(os.path.join(ROOT, "server", "responses.json"), os.path.join(share, "responses.json"))
+    for name in ("LICENSE", "NOTICE.md"):
+        shutil.copyfile(os.path.join(ROOT, name), os.path.join(share, name))
+    wrapper = os.path.join(OBJ, "spserver-wrapper.exe")
+    if os.path.isfile(wrapper):
+        shutil.copyfile(wrapper, os.path.join(share, "spserver-wrapper.exe"))
+    else:
+        print("WARNING: obj/spserver-wrapper.exe is missing; co-op will be unavailable in this package")
+    for f in os.listdir(os.path.join(ROOT, "patch")):
+        shutil.copyfile(os.path.join(ROOT, "patch", f), os.path.join(share, "patch", f))
+
+
 def main():
     shutil.rmtree(APPDIR, ignore_errors=True)
     share = os.path.join(APPDIR, SHARE)
-    os.makedirs(os.path.join(share, "patch"))
+    os.makedirs(share)
     os.makedirs(DIST, exist_ok=True)
 
     copy_lf(os.path.join(LINUX, "AppRun"), os.path.join(APPDIR, "AppRun"))
@@ -60,16 +77,7 @@ def main():
     for name in ("fractured-space-offline.png", ".DirIcon"):
         open(os.path.join(APPDIR, name), "wb").write(png)
 
-    shutil.copyfile(os.path.join(LINUX, "profile_store.py"), os.path.join(share, "profile_store.py"))
-    copy_lf(os.path.join(LINUX, 'proton_support.py'), os.path.join(share, 'proton_support.py'))
-    copy_lf(os.path.join(LINUX, "fso_linux.py"), os.path.join(share, "fso_linux.py"))
-    shutil.copyfile(os.path.join(ROOT, "server", "responses.json"), os.path.join(share, "responses.json"))
-    shutil.copyfile(os.path.join(ROOT, "LICENSE"), os.path.join(share, "LICENSE"))
-    wrapper = os.path.join(OBJ, "spserver-wrapper.exe")
-    if os.path.isfile(wrapper):
-        shutil.copyfile(wrapper, os.path.join(share, "spserver-wrapper.exe"))
-    for f in os.listdir(os.path.join(ROOT, "patch")):
-        shutil.copyfile(os.path.join(ROOT, "patch", f), os.path.join(share, "patch", f))
+    stage(share)
 
     sqfs = os.path.join(OBJ, "app.squashfs")
     count, size = mksquashfs.build(APPDIR, sqfs, ["AppRun", SHARE + "/fso_linux.py"])

@@ -40,6 +40,8 @@ The import covers the `Space` payload. Bootstrapper application binaries belong 
 
 Use `tools/bootstrapper-lock.json` and `docs/bootstrapper-updates.md` as the review baseline. Compare both new source commits and published release assets: v2.0.1's published package includes changes absent from its tagged source manifest. Validate the release ZIP against its SHA256SUMS before importing with `tools/sync_bootstrapper.py`. Preserve offline statistics hooks and server ordering. Import only the reviewed license/bundle routes with `tools/sync_bootstrapper_entitlements.py`; never replace local progression/statistics or player identity behavior with captured history. Review changes to that route inventory before applying the script.
 
+`spserver.exe` from the release belongs at `spserver_original.exe`, behind the co-op wrapper. Event paks go in `BootstrapperPaks`, the only folder the patch may create.
+
 Retire overlay PAKs when their assets are incorporated upstream, including removal from both installer manifests and recovery-safe retirement in existing installs. Never copy the online Bootstrapper application directory or import Discord authentication, avatar services or Electron updater requirements into the offline launcher. Keep the published-client hashes, platform manifests, notices and changelog in sync; build Windows/Linux and run payload, profile, UI and relevant native loading checks before a stable release.
 
 ## Dreadnought launcher and Fractured Space trainer reference
@@ -51,6 +53,8 @@ Retire overlay PAKs when their assets are incorporated upstream, including remov
 - Keep personal statistics separate from recorded account unlocks and experience. New profiles start with zero historical combat statistics and preserve the unlocked ships and level 68. Persist supported updates per player identity and test isolation/reset across restarts. Do not claim match result recording unless an actual match reports its results through a supported endpoint.
 
 ## English-only language policy
+
+Keep the Windows and Linux launcher windows equivalent. Read artwork and fonts from the installed game; do not redistribute them.
 
 All project-owned interfaces, messages, trainer/F1 controls, documentation, release titles and changelogs must be written in English. Do not select another language from the operating system locale or reintroduce translated UI strings when importing reference updates. Keep Fractured Space launched with its English culture setting. Preserve third-party license notices and identifiers unchanged.
 

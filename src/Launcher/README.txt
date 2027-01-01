@@ -10,7 +10,10 @@ Open "Fractured Space Bootstrapper Offline" (Start menu, desktop or search).
   fullscreen at your screen resolution
 - When you close the game, the launcher exits too
 
-To play against bots: Play -> Training -> Solo vs AI.
+To play against bots: Battle -> Solo. Event maps are under Legacy Episodes.
+
+"Extra paks" lists the event maps and any mods in
+spacegame\Content\BootstrapperPaks. Safe mode starts the game without them.
 
 To host co-op, select the host mode and choose the total number of human players
 and how many humans should be on your team. Approved guests are assigned to the

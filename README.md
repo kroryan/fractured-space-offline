@@ -10,7 +10,7 @@ Everything needed is in this repository. The installer does not download anythin
 2. Download **`FracturedSpaceOfflineSetup.exe`** from [Releases](https://github.com/kroryan/fractured-space-offline/releases/latest).
 3. Run it. Check that the game folder is correct (usually `...\steamapps\common\Space`; click *Browse* if it was not detected) and click **Install**.
 4. Open **Fractured Space Bootstrapper Offline** from the Start menu or the desktop.
-5. In game: **Play → Training → Solo vs AI**, **Frontline**, or a **Legacy Episode**.
+5. In game: **Battle → Solo**, then **Solo vs AI**, **Frontline** or **Legacy Episodes** (including Charon, Christmas, Nebula Storm, Conquest 3v3 and the original tutorial).
 
 The installer:
 - Applies the client patch to the game. The files are embedded in the installer (the `patch/` folder of this repository) and checked by SHA-256. The original files are backed up to `<game>\fractured-offline-backup`.
@@ -24,23 +24,25 @@ Windows SmartScreen may warn about the installer because it is not code-signed. 
 
 The installer, launcher, F1 menu and project documentation are English-only, regardless of the system language.
 
-## Linux (Steam Deck, desktop) — quick and dirty
+## Linux
 
-A single **`FracturedSpaceOffline-x86_64.AppImage`** that finds your Fractured Space install and a Proton installation, patches the game and runs it offline.
+Install **Fractured Space** and a Proton version from Steam first. Native, Flatpak and Snap Steam are supported, including extra library folders. Then pick one download from [Releases](https://github.com/kroryan/fractured-space-offline/releases/latest):
 
-1. Install **Fractured Space** from Steam, and a Proton version (for example *Proton 9.0*, from the *Tools* section of your Steam library). Running the game once from Steam creates its Proton prefix, which is recommended.
-2. Download the AppImage from [Releases](https://github.com/kroryan/fractured-space-offline/releases/latest), then make it executable and run it:
-   ```bash
-   chmod +x FracturedSpaceOffline-x86_64.AppImage
-   ./FracturedSpaceOffline-x86_64.AppImage
-   ```
-3. Optional: add it to your applications menu with `./FracturedSpaceOffline-x86_64.AppImage --install-desktop` (remove it with `--uninstall-desktop`).
+| File | For | Install |
+|---|---|---|
+| `fractured-space-offline_<version>_all.deb` | Debian, Ubuntu, Pop!_OS, Mint | Double-click it, or `sudo apt install ./fractured-space-offline_*_all.deb` |
+| `fractured-space-offline-<version>-linux.tar.gz` | Steam Deck, Arch, Fedora and others | Extract it and run `./install.sh` (current user only, no root) |
+| `FracturedSpaceOffline-x86_64.AppImage` | Running without installing | `chmod +x` it and run it |
 
-Requirements: Python 3 (installed on almost every distro and on SteamOS). Steam libraries are detected in `~/.steam`, `~/.local/share/Steam`, Flatpak and Snap installs, including extra library folders. The newest Valve *Proton N.N* is used, then custom builds from `compatibilitytools.d`, then *Proton - Experimental*.
+Open **Fractured Space Offline** from the applications menu. It finds the game and its Proton prefix (`compatdata/310380`); use *Browse* if the game is somewhere else. Click **Install** once, then **Play**.
 
-Overrides: `FSO_GAME_DIR=/path/to/steamapps/common/Space`, `FSO_PROTON=/path/to/Proton`, `FSO_PORT=8080`. The log is written to `~/.local/share/fractured-space-offline/requests.log`.
+- **Extra paks** turns event maps and mods on or off; *Safe mode* starts without any of them.
+- **Setup** selects the Proton version and can restore the original game files.
+- The window needs GTK 3 and PyGObject (installed by the `.deb`, present on SteamOS and most desktops). Without them the launcher falls back to zenity or kdialog dialogs.
 
-The backend chooses a free localhost port unless overridden. Modern Proton builds run through their declared Steam Linux Runtime, which must be installed in Steam Tools. `FSO_USE_RUNTIME=0` bypasses the container when troubleshooting. Flatpak Steam's client library is detected, AppImage library overrides are cleared before Proton starts, and launch output is retained in `~/.local/share/fractured-space-offline/logs/last-launch.log`.
+Command line: `--solo`, `--host`, `--join IP`, `--safe-mode`, `--patch-only`, `--restore`, `--server-only`.
+
+Overrides: `FSO_GAME_DIR`, `FSO_PROTON`, `FSO_PORT`, and `FSO_USE_RUNTIME=0` to bypass the Steam Linux Runtime container. Logs are in `~/.local/share/fractured-space-offline`: `requests.log` and `logs/last-launch.log`.
 
 ## How it works
 
@@ -87,13 +89,17 @@ On Windows, **F1** opens a menu rendered inside the game using DirectX 11. It in
 | `server/responses.json` | Recorded `api.fireteam.net` responses (from refireline) |
 | `server/fireline_emu.py` | Alternative Python/Flask version of the server |
 | `patch/` | Client patch files (modified game executable, `BP.pak` and UI scripts) |
+| `src/Launcher/LauncherWindow.cs`, `ExtraPaks.cs`, `SteamPresence.cs` | Windows launcher window, extra paks, Steam "now playing" |
 | `linux/fso_linux.py` | Linux launcher: Steam/Proton detection, patching, local server |
+| `linux/launcher_gtk.py`, `linux/bootstrapper_paks.py` | Linux launcher window and extra paks |
+| `linux/build_packages.py` | Builds the `.deb`, `.tar.gz` and AppImage |
 | `linux/AppRun`, `linux/*.desktop` | AppImage entry point and desktop entry |
 | `linux/mksquashfs.py` | Minimal SquashFS writer, so the AppImage can be built on any OS |
 | `linux/build_appimage.py` | AppImage build script |
 | `linux/runtime-x86_64` | AppImage type2 runtime (from AppImage/type2-runtime, release 20251108) |
 | `assets/app.ico` | Application icon |
-| `build.ps1` | Build script |
+| `build.ps1` | Build script for Windows |
+| `build.sh` | Builds every release file, including the Windows installer, on Linux |
 
 ## Building
 
@@ -107,7 +113,14 @@ This produces:
 - `dist\FracturedSpaceOfflineSetup.exe`: the Windows installer, a single file that contains the launcher, the data and the patch.
 - `dist\FracturedSpaceOffline-x86_64.AppImage`: the Linux build (needs Python 3 on the build machine).
 
-The AppImage can also be built on its own, on any OS, with `python linux/build_appimage.py`.
+On Linux, `build.sh` builds every release file, including the Windows installer, with portable tools kept in `obj/tools`:
+
+```bash
+./build.sh --fetch-tools   # once
+./build.sh
+```
+
+Tests: `python3 -m unittest discover -s tests` and `node tests/gamemodes-offline.test.js`.
 
 ### Python server (optional)
 
@@ -125,7 +138,7 @@ set SteamAppId=310380
 
 ## Community client updates
 
-The installer and AppImage integrate the published [Tigerhacker Bootstrapper v2.0.1](https://github.com/Tigerhacker/fractured-bootstrapper/releases/tag/v2.0.1) client fixes and relevant offline behavior, alongside retained [Makichika client fixes](https://github.com/Makichika/Fractured-space-fixe-). The three visual overlay PAKs now incorporated in BP.pak are retired during upgrade. Event content still requires compatible local server logic; Discord avatars retain their offline fallback. See [the update review](docs/bootstrapper-updates.md), `tools/bootstrapper-lock.json` and `tools/makichika-lock.json` for provenance and limits.
+Both platforms integrate the published [Tigerhacker Bootstrapper v2.1.2](https://github.com/Tigerhacker/fractured-bootstrapper/releases/tag/v2.1.2) client and server patch, alongside retained [Makichika client fixes](https://github.com/Makichika/Fractured-space-fixe-). The patched game and its local server load every `.pak` in `spacegame/Content/BootstrapperPaks`, where the event maps are installed; the stock game ignores that folder. Discord avatars retain their offline fallback. See [the update review](docs/bootstrapper-updates.md), `tools/bootstrapper-lock.json` and `tools/makichika-lock.json` for provenance and limits.
 
 ## Credits and license
 

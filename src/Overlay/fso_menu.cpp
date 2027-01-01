@@ -438,8 +438,8 @@ static DWORD WINAPI Init(LPVOID) {
   for (int i = 0; i < 100; ++i) {
     int st = kiero::init(kiero::RenderType::D3D11);
     if (st == kiero::Status::Success) {
-      int a = kiero::bind(8, (void **)&g_oPresent, HookPresent);
-      int b = kiero::bind(13, (void **)&g_oResize, HookResizeBuffers);
+      int a = kiero::bind(8, (void **)&g_oPresent, (void *)HookPresent);
+      int b = kiero::bind(13, (void **)&g_oResize, (void *)HookResizeBuffers);
       g_startTick = GetTickCount();
       MenuLog("menu: DirectX 11 hooks installed (present %d, resize %d)", a, b);
       CreateThread(NULL, 0, PollRequests, NULL, 0, NULL);

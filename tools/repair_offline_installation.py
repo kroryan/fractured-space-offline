@@ -33,11 +33,15 @@ def main():
     for name, relative, expected in records:
         payload = ROOT / 'patch' / name
         target = game / Path(relative.replace('\\', '/'))
+        if name == 'spserver.exe':  # the co-op wrapper holds that name
+            target = target.with_name('spserver_original.exe')
         if not target.resolve().is_relative_to(game):
             raise ValueError('Invalid game destination')
         if digest(payload) != expected:
             raise ValueError('Source patch hash mismatch: ' + name)
         if not target.exists() or digest(target) != expected:
+            if name.startswith('Event_') and target.with_name(target.name + '.disabled').exists():
+                continue  # turned off by the player
             planned.append((payload, target, expected))
     wrapper = ROOT / 'obj/spserver-wrapper.exe'
     if not wrapper.is_file():

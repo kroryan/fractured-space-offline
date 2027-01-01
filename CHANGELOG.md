@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.0 — Bootstrapper 2.1.2, new launcher and Linux packages
+
+- Integrated the published Tigerhacker/fractured-bootstrapper v2.1.2 patch: the `BootstrapperPaks` folder in the client and `spserver.exe`, the restored Charon and Christmas event maps, new Legacy Episodes (Charon, Christmas, Nebula Storm, Conquest 3v3 and the original tutorial), and the Nebula Storm stripes on the minimap. Offline statistics hooks, server ordering and the drafting UI are preserved.
+- Added the 23 crew members missing from the owned-crew list. Crew experience is only added for crew without a local value.
+- The patched dedicated server is installed behind the co-op wrapper as `spserver_original.exe`. The trainer's guarded functions are unchanged in it.
+- New launcher window on Windows and Linux with play modes, co-op options, an extra paks list and safe mode. Artwork and fonts are read from the installed game.
+- Linux: added a `.deb` and a `.tar.gz` with a per-user installer, one-click setup with game and Proton prefix detection, Proton selection, and restoring the original game files. `build.sh` builds every release file on Linux, including the Windows installer.
+- Windows: Steam shows the game as running while it is open.
+- Fixed account requests made under a personal identity. Licenses, player info, medals, status and crew progress were only recorded under the original account ids and returned nothing, which left the account without credits and the Crew page disabled.
+- Fixed the co-op host never reporting a ready server: the wrapper waited for a log line the real server does not print.
+- Fixed uninstalling on Windows after installing twice, which left the offline marker in the game folder.
+- `Makichika_CharonEvent_P.pak` and `Makichika_XmasEvent_P.pak` are replaced by upstream's corrected `Event_*.pak` and retired with recovery copies.
+
+### Verification limits
+
+- Checked on Linux with Flatpak Steam and Proton 11: patching, login and hangar in the real client; the solo lobby, and the Charon, Christmas, Nebula Storm and co-op matches starting on the dedicated server. A complete match was not played.
+- The Windows installer, launcher window, local server and uninstaller were run through Proton, not on Windows. Steam presence and the F1 menu built with LLVM-MinGW have not been run.
+- Co-op with two live game clients remains unconfirmed.
+
+### Deferred
+
+- Makichika/Fractured-space-fixe- `a11f84a`: its client executable is based on Bootstrapper V2 and predates the `BootstrapperPaks` loader in v2.1.2. Its other game files are already included.
+- Upstream's Discord landing page, updater and online launcher changes do not apply to the offline launcher.
+
 ## 1.5.0 — Bootstrapper 2.0.1 offline integration
 
 - Integrated the published Tigerhacker/fractured-bootstrapper v2.0.1 client patch (upstream patch level 34), including the firing-range null lobby-interface guard, destroyed-missile warning cleanup, drafting player-cache refresh, minimap jamming display, Protector shield-field visuals and Venturer skin bindings. Kept the offline launcher, local identities, F1 trainer and personal match statistics.

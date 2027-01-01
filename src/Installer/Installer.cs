@@ -22,19 +22,23 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Fractured Space Offline Setup")]
 [assembly: AssemblyProduct("Fractured Space Offline")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 static class Setup
 {
     public const string AppName = "Fractured Space Bootstrapper Offline";
-    public const string AppVersion = "1.5.0";
+    public const string AppVersion = "1.6.0";
     public const string AppExe = "FracturedSpaceBootstrapperOffline.exe";
     public const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FracturedSpaceBootstrapperOffline";
     public const string DpiKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
-    public const int PatchLevel = 35;
+    public const int PatchLevel = 36;
     public const string BackupDirName = "fractured-offline-backup";
     public const string OfflineMarkerName = "fractured-space-offline.json";
+    public const string ServerRel = @"spacegame\Binaries\Win64\spserver.exe";
+    public const string ServerOriginalRel = @"spacegame\Binaries\Win64\spserver_original.exe";
+    // The only folder the patch may create. Any other missing folder means a broken install.
+    public const string PaksRel = @"spacegame\Content\BootstrapperPaks";
     public const string GameExeRel = @"spacegame\Binaries\Win64\Fractured Space.exe";
 
 
@@ -55,7 +59,13 @@ static class Setup
 
     public static readonly PatchFile[] Patch = new[]
     {
-        new PatchFile("gamemodes-styles.css", @"spacegame\Content\UIResources\frontend\views\gamemodes\gamemodes-styles.css", "51b2eddc2dc7193bb954bc19f8706994ba7070d13fe2f7eedd079403a08e3a4d", false),
+        new PatchFile("xmas-event.png", @"spacegame\Content\UIResources\frontend\views\gamemodes\images\legacy\xmas-event.png", "d030283c97c009d8f1e1bf0db45cfa83c4840681a840ea45779309cc8644dcbf", false),
+        new PatchFile("fog-event.png", @"spacegame\Content\UIResources\frontend\views\gamemodes\images\legacy\fog-event.png", "4e05dc1edc0cc3fff0837ecd0f9582989488045e63be0e71a218432e7b04ae05", false),
+        new PatchFile("charon-event.png", @"spacegame\Content\UIResources\frontend\views\gamemodes\images\legacy\charon-event.png", "cb7d6efe2c0682342dde1b87170fdc3b8c397b6d5a132563e205884cca2de198", false),
+        new PatchFile("Event_Christmas.pak", @"spacegame\Content\BootstrapperPaks\Event_Christmas.pak", "7de663defe674082b45a782b3d0cc6df676cf6567d0a845ee756e4d9c2e5340a", false),
+        new PatchFile("Event_Charon.pak", @"spacegame\Content\BootstrapperPaks\Event_Charon.pak", "df58934b92ef8daa37e82e47e0b9563ba6546215d95d790ba809eef5462f5ee1", false),
+        new PatchFile("spserver.exe", @"spacegame\Binaries\Win64\spserver.exe", "0867f0d175a0ced06a25024a12efdd06cc5f80f72b00357e135b8c6c9febde73", false),
+        new PatchFile("gamemodes-styles.css", @"spacegame\Content\UIResources\frontend\views\gamemodes\gamemodes-styles.css", "745ef4828c7c7165b161105767f1baf8a4952f20de2da1ef359d3ecdb3630b73", false),
         new PatchFile("BaseEngine.ini", @"Engine\Config\BaseEngine.ini", "047690ae6ce7ba5c0c7a5c8ab5b786050f02f985f3f8958f4d66f85ad1223dd4", false),
         new PatchFile("player.js", @"spacegame\Content\UIResources\frontend\script\player.js", "8e722a3a5205808fc84cad489c0e9f0c70ccac96bdc43ba58006400429c8ffaa", false),
         new PatchFile("common.js", @"spacegame\Content\UIResources\frontend\script\common.js", "42c777e308cbbbb147ad95c9ba84e116f696f8c9c98e800ee1f769a551b37d2c", false),
@@ -63,16 +73,14 @@ static class Setup
         new PatchFile("mode-selector.js", @"spacegame\Content\UIResources\frontend\drafting\mode-selector.js", "9b83c60984b50c2ce82fd6690e808b10acc9332df076000781cc994b97d07be7", false),
         new PatchFile("drafting-style.css", @"spacegame\Content\UIResources\frontend\drafting\drafting-style.css", "141794cd40ffbf06c30d3f05cdaea2be05fc6c60384143922b7dbf5dd6b45079", false),
         new PatchFile("drafting-script.js", @"spacegame\Content\UIResources\frontend\drafting\drafting-script.js", "f0123b19191d9208581fd8a77dcd9c440af1d8f3cff1b6811dce16aafa5cfdb1", false),
-        new PatchFile("Makichika_XmasEvent_P.pak", @"spacegame\Content\Paks\Makichika_XmasEvent_P.pak", "c20482888a928d878548da0ef51073abcdb7ef6bf9e3c51cfdb793bf5a419a48", false),
         new PatchFile("Makichika_DiscordAvatars_P.pak", @"spacegame\Content\Paks\Makichika_DiscordAvatars_P.pak", "9ef2d2f35d9ef8df8a0e26258992a6e018db5f47d50e2cef8bc012017812a23c", false),
-        new PatchFile("Makichika_CharonEvent_P.pak", @"spacegame\Content\Paks\Makichika_CharonEvent_P.pak", "8718acfd43663cd9613a5c2993e2596b23f081b57490db1beefe9826d491fde2", false),
-        new PatchFile("Fractured Space.exe", @"spacegame\Binaries\Win64\Fractured Space.exe", "432144749c867c9bb423e6970cd7a09de0672790bd2c727b4bef3ab596cad406", false),
+        new PatchFile("Fractured Space.exe", @"spacegame\Binaries\Win64\Fractured Space.exe", "db2250c7a29f7427215ac510ee9eb32c9d2bb89437eba8d9ef475e64ea7d4b01", false),
         new PatchFile("ClientConfig.json", @"spacegame\ClientConfig.json", "0087a651ad5fbb235fa438b8d3a3f47cf2f6b11b3f88c528f82c48ccdc8d4b91", false),
         new PatchFile("startgame-script.js", @"spacegame\Content\UIResources\frontend\views\startgame\startgame-script.js", "1c62a37d09fc3930aa97e7b798c337e95ce1d24be4829fa15e62eb23de7711af", false),
         new PatchFile("startgame-style.css", @"spacegame\Content\UIResources\frontend\views\startgame\startgame-style.css", "49e856f3667e0c22db18a8c864c62ae66f1e1e2940d0efb783955ea6e0460301", false),
-        new PatchFile("gamemodes-config.js", @"spacegame\Content\UIResources\frontend\views\gamemodes\gamemodes-config.js", "3c4faf4289b6cff79c4a7af42fd0d027b26ee8cde8b273da6ffdee9e095c5067", false),
-        new PatchFile("nsloctext.js", @"spacegame\Content\UIResources\frontend\data\translations\nsloctext.js", "d677ad0f5d8efa53b7f24ef6574fa348d469de33e96033ad95c0f39316a71c0b", false),
-        new PatchFile("BP.pak", @"spacegame\Content\Paks\BP.pak", "51fd7ea2aa695fb8761b245845c8bc8241c0fd1f6439f5136e86e0b630ee5245", false),
+        new PatchFile("gamemodes-config.js", @"spacegame\Content\UIResources\frontend\views\gamemodes\gamemodes-config.js", "780991ec9a9da6a8a747e13db68c6187e05a171fd2d0e67fd11f630f7bd54576", false),
+        new PatchFile("nsloctext.js", @"spacegame\Content\UIResources\frontend\data\translations\nsloctext.js", "0af5b738f6b2188c9ed82298ddc57b43cce30ce67eada31d305a21cf2e650684", false),
+        new PatchFile("BP.pak", @"spacegame\Content\Paks\BP.pak", "7247a7f93dd938f8e0b9113b8cd6d0384a45b5b4bf5909a6e4b491e79f3b9033", false),
         new PatchFile("results-script.js", @"spacegame\Content\UIResources\frontend\views\results\results-script.js", "c3cf69101faccd85c84c54102a377fb16f8cd05ed18ea7ca2beef3d3303d4852", false),
         new PatchFile("hangar-script.js", @"spacegame\Content\UIResources\frontend\views\hangar\hangar-script.js", "b3290327dfa2c94af87a58aa13b3021706f5685f249edbcd1a34bbb40ff8eede", false),
     };
@@ -213,10 +221,13 @@ static class Setup
                     foreach (var f in Setup.Patch)
                     {
                         string dest = Path.Combine(game, f.Dest);
-                        if (File.Exists(Path.Combine(backup, f.Dest) + ".fso-absent") &&
-                            File.Exists(dest) && Setup.Sha256File(dest) == f.Sha256)
-                            File.Delete(dest);
+                        if (!File.Exists(Path.Combine(backup, f.Dest) + ".fso-absent")) continue;
+                        foreach (string added in new[] { dest, dest + ".disabled" })
+                            if (File.Exists(added) && Setup.Sha256File(added) == f.Sha256) File.Delete(added);
                     }
+                    if (File.Exists(Path.Combine(backup, ServerRel))) File.Delete(Path.Combine(game, ServerOriginalRel));
+                    string paks = Path.Combine(game, PaksRel);
+                    if (Directory.Exists(paks) && Directory.GetFileSystemEntries(paks).Length == 0) Directory.Delete(paks);
                     string bootlegger = Path.Combine(game, "bootlegger.json");
                     string bootleggerBackup = Path.Combine(backup, "bootlegger.json");
                     if (!File.Exists(bootleggerBackup))
@@ -228,17 +239,7 @@ static class Setup
                         }
                         catch { }
                     }
-                    string offlineMarker = Path.Combine(game, Setup.OfflineMarkerName);
-                    string offlineMarkerBackup = Path.Combine(backup, Setup.OfflineMarkerName);
-                    if (!File.Exists(offlineMarkerBackup))
-                    {
-                        try
-                        {
-                            if (File.ReadAllText(offlineMarker).Trim() == "{\"version\":" + Setup.PatchLevel + ",\"status\":\"ok\"}")
-                                File.Delete(offlineMarker);
-                        }
-                        catch { }
-                    }
+                    File.Delete(Path.Combine(game, OfflineMarkerName));
                     Directory.Delete(backup, true);
                 }
                 catch (Exception ex)
@@ -293,7 +294,7 @@ class SetupForm : Form
         };
         var lbl = new Label { Text = ("Game folder:"), AutoSize = true, Location = new Point(18, 96) };
         txtPath = new TextBox { Location = new Point(18, 116), Width = 490, Text = Setup.DetectGame() };
-        btnBrowse = new Button { Text = ("Browse..."), Location = new Point(516, 114), Width = 88 };
+        btnBrowse = new Button { Text = ("Browse..."), Location = new Point(516, 113), Width = 88, Height = 27 };
         btnBrowse.Click += (s, e) => Browse();
         chkDesktop = new CheckBox { Text = ("Create a desktop shortcut"), Checked = true, AutoSize = true, Location = new Point(18, 148) };
         bar = new ProgressBar { Location = new Point(18, 178), Width = 586, Height = 18, Maximum = Setup.Patch.Length + 2 };
@@ -303,6 +304,20 @@ class SetupForm : Form
         btnClose = new Button { Text = ("Close"), Location = new Point(516, 388), Width = 88, Height = 28 };
         btnClose.Click += (s, e) => Close();
         AcceptButton = btnInstall;
+
+        BackColor = Color.FromArgb(7, 10, 16); ForeColor = Color.FromArgb(223, 231, 239);
+        title.ForeColor = Color.White; sub.ForeColor = lbl.ForeColor = Color.FromArgb(147, 163, 181);
+        foreach (Control field in new Control[] { txtPath, txtLog })
+        {
+            field.BackColor = Color.FromArgb(18, 27, 40); field.ForeColor = ForeColor;
+            ((TextBox)field).BorderStyle = BorderStyle.FixedSingle;
+        }
+        foreach (Button button in new[] { btnBrowse, btnInstall, btnClose })
+        {
+            button.FlatStyle = FlatStyle.Flat; button.BackColor = Color.FromArgb(24, 35, 50);
+            button.FlatAppearance.BorderColor = Color.FromArgb(48, 62, 78);
+        }
+        btnInstall.BackColor = Color.FromArgb(255, 160, 34); btnInstall.ForeColor = Color.FromArgb(26, 16, 6);
 
         Controls.AddRange(new Control[] { title, sub, lbl, txtPath, btnBrowse, chkDesktop, bar, txtLog, btnInstall, btnClose });
         Log(txtPath.Text.Length > 0
@@ -375,7 +390,7 @@ class SetupForm : Form
             Step();
             Log("");
             Log(("Done! Open \"" + Setup.AppName + "\" from the Start menu" + (desktop ? " or the desktop" : "") + "."));
-            Log(("In game: Play -> Training -> Solo vs AI to play against bots."));
+            Log(("In game: Battle -> Solo to play against bots."));
             BeginInvoke(new Action(() =>
             {
                 installed = true;
@@ -410,7 +425,7 @@ class SetupForm : Form
         string bootleggerMarker = Path.Combine(game, "bootlegger.json");
         bool anotherBootstrapperOwnsPatch = File.Exists(bootleggerMarker) && !File.Exists(offlineMarker);
         foreach (var f in Setup.Patch)
-            if (!Directory.Exists(Path.GetDirectoryName(Path.Combine(game, f.Dest))))
+            if (Path.GetDirectoryName(f.Dest) != Setup.PaksRel && !Directory.Exists(Path.GetDirectoryName(Path.Combine(game, f.Dest))))
                 throw new Exception("A required game folder is missing: " + Path.GetDirectoryName(f.Dest) + ". Check the game folder or verify the Steam installation before retrying.");
         if (anotherBootstrapperOwnsPatch)
         {
@@ -421,10 +436,17 @@ class SetupForm : Form
                     throw new Exception(("A different online Bootstrapper patch is active in this game folder. It was left untouched. Update or uninstall that patch, then try again."));
             }
         }
+        bool hasServer = InstallServerWrapper(game, backup);
         {
             foreach (var f in Setup.Patch)
             {
-                string dest = Path.Combine(game, f.Dest);
+                // The co-op wrapper holds the spserver.exe name; the patched server sits behind it.
+                bool isServer = f.Dest == Setup.ServerRel;
+                if (isServer && !hasServer) { Step(); continue; }
+                string dest = Path.Combine(game, isServer ? Setup.ServerOriginalRel : f.Dest);
+                // Keep an event pak the player disabled disabled.
+                if (Path.GetDirectoryName(f.Dest) == Setup.PaksRel && !File.Exists(dest) && File.Exists(dest + ".disabled"))
+                    dest += ".disabled";
                 if (File.Exists(dest) && Setup.Sha256File(dest) == f.Sha256)
                 {
                     Log(("  OK (already patched): ") + f.Src);
@@ -437,7 +459,8 @@ class SetupForm : Form
                 if (got != f.Sha256)
                     throw new Exception(("Patch file " + f.Src + " is corrupted (hash mismatch)."));
 
-                if (File.Exists(dest))
+                if (isServer) { } // InstallServerWrapper already kept the original server
+                else if (File.Exists(dest))
                 {
                     string b = Path.Combine(backup, f.Dest);
                     if (!File.Exists(b) && !File.Exists(b + ".fso-absent"))
@@ -461,10 +484,10 @@ class SetupForm : Form
                 Step();
             }
         }
-        // These overlays are now incorporated in the published BP.pak. Leaving
+        // These paks are now incorporated in the published BP.pak and Event_*.pak. Leaving
         // them mounted could override its newer assets. Retain recovery copies.
         foreach (string name in new[] { "Makichika_MapJamming_P.pak", "Makichika_ProtectorShield_P.pak",
-            "Makichika_VenturerSkins_P.pak", "FSO_Expanse_Experimental_P.pak" })
+            "Makichika_VenturerSkins_P.pak", "Makichika_CharonEvent_P.pak", "Makichika_XmasEvent_P.pak", "FSO_Expanse_Experimental_P.pak" })
         {
             string old = Path.Combine(game, @"spacegame\Content\Paks\" + name);
             if (!File.Exists(old)) continue;
@@ -475,14 +498,7 @@ class SetupForm : Form
             Log("Retired superseded or secondary fleet PAK (recovery copy retained): " + name);
         }
         // Keep this launcher's state separate; bootlegger.json belongs to the online Bootstrapper.
-        string markerBackup = Path.Combine(backup, Setup.OfflineMarkerName);
-        if (File.Exists(offlineMarker) && !File.Exists(markerBackup))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(markerBackup));
-            File.Copy(offlineMarker, markerBackup);
-        }
         File.WriteAllText(offlineMarker, "{\"version\":" + Setup.PatchLevel + ",\"status\":\"ok\"}");
-        InstallServerWrapper(game, backup);
         Log(("Patch applied (level ") + Setup.PatchLevel + ").");
 
         // Stop Windows from upscaling the game on high-DPI screens (window bigger than the screen)
@@ -495,19 +511,21 @@ class SetupForm : Form
         catch { }
     }
 
-    void InstallServerWrapper(string game, string backup)
+    bool InstallServerWrapper(string game, string backup)
     {
-        string server = Path.Combine(game, @"spacegame\Binaries\Win64\spserver.exe");
-        if (!File.Exists(server)) { Log(("Dedicated server not found; skipping wrapper.")); return; }
-        string original = Path.Combine(Path.GetDirectoryName(server), "spserver_original.exe");
-        string saved = Path.Combine(backup, @"spacegame\Binaries\Win64\spserver.exe");
+        string server = Path.Combine(game, Setup.ServerRel), original = Path.Combine(game, Setup.ServerOriginalRel);
+        string saved = Path.Combine(backup, Setup.ServerRel);
+        if (!File.Exists(server)) { Log("Dedicated server not found; skipping it."); return false; }
+        bool isWrapper = new FileInfo(server).Length < 4 << 20; // the real server is over 50 MB
+        if (!isWrapper && !File.Exists(saved)) { Directory.CreateDirectory(Path.GetDirectoryName(saved)); File.Copy(server, saved); }
         if (!File.Exists(original))
         {
-            if (!File.Exists(saved)) { Directory.CreateDirectory(Path.GetDirectoryName(saved)); File.Copy(server, saved); }
-            File.Copy(server, original, true);
+            if (isWrapper) throw new Exception("The dedicated server is missing. Verify the game files in Steam, then try again.");
+            File.Copy(server, original);
         }
         File.WriteAllBytes(server, Setup.Resource("spserver-wrapper.exe"));
-        Log(("Co-op server wrapper installed (original backed up)."));
+        Log("Co-op server wrapper installed (original backed up).");
+        return true;
     }
 
     void InstallApp(string game, bool desktop)
@@ -541,10 +559,15 @@ class SetupForm : Form
         File.Copy(Application.ExecutablePath, uninst, true);
 
         string desc = ("Fractured Space offline");
-        Setup.CreateShortcut(Setup.StartLnk, exe, dir, desc);
-        if (desktop) Setup.CreateShortcut(Setup.DesktopLnk, exe, dir, desc);
-        else { try { File.Delete(Setup.DesktopLnk); } catch { } }
-        Log(("Shortcuts created."));
+        try
+        {
+            Setup.CreateShortcut(Setup.StartLnk, exe, dir, desc);
+            if (desktop) Setup.CreateShortcut(Setup.DesktopLnk, exe, dir, desc);
+            else File.Delete(Setup.DesktopLnk);
+            Log("Shortcuts created.");
+        }
+        // Everything else is installed by now: say where the program is instead of failing.
+        catch (Exception ex) { Log("Shortcuts could not be created (" + ex.Message + "). Start it from " + exe); }
 
         using (var k = Registry.CurrentUser.CreateSubKey(Setup.RegKey))
         {

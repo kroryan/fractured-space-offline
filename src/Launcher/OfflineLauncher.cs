@@ -18,8 +18,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Fractured Space Bootstrapper Offline")]
 [assembly: System.Reflection.AssemblyProduct("Fractured Space Bootstrapper Offline")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
 
 static class OfflineLauncher
 {
@@ -29,6 +29,11 @@ static class OfflineLauncher
     static string activeIdentity = RecordedIdentity;
     static readonly Dictionary<string, Canned> canned = new Dictionary<string, Canned>();
     static readonly Dictionary<string, Canned> byPath = new Dictionary<string, Canned>();
+    // Recordings by request shape ("GET o/player_info/*"). Object ids derive from the player
+    // identity, so a personal identity asks for its own licenses, player_info, crew_meta...
+    static readonly Dictionary<string, Canned> byShape = new Dictionary<string, Canned>();
+    static readonly System.Text.RegularExpressions.Regex uuidPart = new System.Text.RegularExpressions.Regex(
+        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     static string logPath;
     static ProfileStore profile;
     static TrainerBridge trainer;
@@ -42,12 +47,14 @@ static class OfflineLauncher
     static int expectedPlayers = 2;
     static int hostTeamSize = 2;
     static int assignedTeam = 1;
+    static bool safeMode;
 
-    class Canned { public int Status; public byte[] Body; }
+    class Canned { public int Status; public byte[] Body; public string ObjectId; }
 
     [STAThread]
     static int Main(string[] args)
     {
+        Application.EnableVisualStyles();
         string appDir = AppDomain.CurrentDomain.BaseDirectory;
         logPath = Path.Combine(appDir, "requests.log");
         int port = 0;
@@ -135,11 +142,6 @@ static class OfflineLauncher
                 Fail(("The server wrapper is not installed. Run the installer again."));
                 return 1;
             }
-            if (selectedMode != PlayMode.Solo && !File.Exists(Path.Combine(gameRoot, @"spacegame\Binaries\Win64\spserver_original.exe")))
-            {
-                Fail(("The server wrapper is not installed. Run the installer again."));
-                return 1;
-            }
             if (!File.Exists(exe)) { Fail(("Not found:\n") + exe); return 1; }
             string patchError = GetPatchError(exe);
             if (patchError != null) { listener.Stop(); Fail(patchError); return 1; }
@@ -164,16 +166,18 @@ static class OfflineLauncher
             string launchFlag = Path.Combine(gameRoot, @"spacegame\Content\UIResources\frontend\views\gamemodes\bootstrapper-launch.json");
             try {
                 File.WriteAllText(launchFlag, new JavaScriptSerializer().Serialize(new {
-                    offline = true, check = "http://127.0.0.1:" + port + "/bootstrapper/launch-check", nonce = launchNonce }));
+                    offline = true, check = "http://127.0.0.1:" + port + "/bootstrapper/launch-check", nonce = launchNonce,
+                    events = ExtraPaks.EventEpisodes(gameRoot, safeMode) }));
             } catch (Exception ex) { Fail("Could not write offline launch state: " + ex.Message); return 1; }
             AppDomain.CurrentDomain.ProcessExit += (sender, e) => ClearLaunchFlag(launchFlag);
+            SteamPresence presence = null;
             using (var progress = new LaunchProgress())
             {
                 progress.Show(); progress.Set(65, ("Preparing the local server…"));
                 Application.DoEvents();
 
             var psi = new ProcessStartInfo(exe,
-                "-flhost=http://127.0.0.1:" + port + " -discord=offline -culture=en-GB");
+                "-flhost=http://127.0.0.1:" + port + " -discord=offline -culture=en-GB" + (safeMode ? " " + ExtraPaks.SafeModeArg : ""));
             psi.WorkingDirectory = Path.GetDirectoryName(exe);
             psi.UseShellExecute = false;
             psi.EnvironmentVariables["FSO_OFFLINE_MENU"] = port + ":" + menuToken;
@@ -196,6 +200,7 @@ static class OfflineLauncher
                 progress.Set(82, ("Starting Fractured Space…")); Application.DoEvents();
                 var recorder = new MatchRecorder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"spacegame\Saved\FracturedSpace\fso-results.json"), profile, Log);
                 var game = Process.Start(psi);
+                presence = SteamPresence.Start(gameRoot, Log);
                 progress.Set(100, ("Waiting for the game window…"));
                 if (game != null)
                 {
@@ -213,6 +218,7 @@ static class OfflineLauncher
 
             // The game may relaunch itself; wait until no instance remains.
             do { Thread.Sleep(3000); } while (Process.GetProcessesByName("Fractured Space").Length > 0);
+            presence.Dispose();
             if (admission != null) admission.Dispose();
             if (relay != null) relay.Dispose();
             if (trainer != null) trainer.Dispose();
@@ -262,72 +268,22 @@ static class OfflineLauncher
             hostTeamSize = Math.Max(1, Math.Min(expectedPlayers, int.Parse(saved[1])));
         }
         catch { expectedPlayers = 2; hostTeamSize = 2; }
-        using (var f = new Form())
+        string safeFile = Path.Combine(appDir, "safe-mode.txt");
+        using (var window = new LauncherWindow(Title, FindGame(appDir), last, expectedPlayers, hostTeamSize,
+            File.Exists(safeFile), LocalAddresses()))
         {
-            f.BackColor = System.Drawing.Color.FromArgb(18, 22, 30); f.ForeColor = System.Drawing.Color.FromArgb(225, 232, 240); f.Font = new System.Drawing.Font("Segoe UI", 10);
-            f.Text = Title; f.Width = 520; f.Height = 420; f.StartPosition = FormStartPosition.CenterScreen;
-            var solo = new RadioButton { Left = 24, Top = 24, Width = 410, Text = ("Play solo vs bots"), Checked = last == 0 };
-            var host = new RadioButton { Left = 24, Top = 60, Width = 410, Text = ("Create co-op game (host)"), Checked = last == 1 };
-            var join = new RadioButton { Left = 24, Top = 96, Width = 410, Text = ("Join a co-op game"), Checked = last == 2 };
-            var ipLabel = new Label { Left = 46, Top = 132, Width = 100, Text = "Host IP:" };
-            var ip = new TextBox { Left = 145, Top = 128, Width = 250, Text = "127.0.0.1" };
-            var bindLabel = new Label { Left = 46, Top = 166, Width = 100, Text = ("Local IP:") };
-            var bind = new ComboBox { Left = 145, Top = 162, Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (var a in LocalAddresses()) bind.Items.Add(a);
-            if (bind.Items.Count > 0) bind.SelectedIndex = 0;
-            var partyLabel = new Label { Left = 46, Top = 202, Width = 215, Text = ("Human players (including you):") };
-            var party = new NumericUpDown { Left = 270, Top = 198, Width = 65, Minimum = 2, Maximum = 4, Value = expectedPlayers };
-            var teamLabel = new Label { Left = 46, Top = 238, Width = 215, Text = ("Humans on your team:") };
-            var teamSize = new ComboBox { Left = 270, Top = 234, Width = 175, DropDownStyle = ComboBoxStyle.DropDownList };
-            var distribution = new Label { Left = 46, Top = 270, Width = 410, Height = 38 };
-            Action refreshTeams = () =>
-            {
-                int count = (int)party.Value;
-                int selected = Math.Max(1, Math.Min(count, hostTeamSize));
-                teamSize.Items.Clear();
-                for (int i = 1; i <= count; i++)
-                    teamSize.Items.Add(i == count
-                        ? ("All together (" + count + ")")
-                        : (i + " on your team / " + (count - i) + " on the other"));
-                teamSize.SelectedIndex = selected - 1;
-                hostTeamSize = selected;
-                distribution.Text = ("The host will be on team 1. Each join request will show its assigned team.");
-            };
-            party.ValueChanged += (s, e) => refreshTeams();
-            teamSize.SelectedIndexChanged += (s, e) => { if (teamSize.SelectedIndex >= 0) hostTeamSize = teamSize.SelectedIndex + 1; };
-            refreshTeams();
-            Action updateEnabled = () =>
-            {
-                bool hosting = host.Checked;
-                ipLabel.Enabled = ip.Enabled = join.Checked;
-                bindLabel.Enabled = bind.Enabled = hosting;
-                partyLabel.Enabled = party.Enabled = teamLabel.Enabled = teamSize.Enabled = distribution.Enabled = hosting;
-            };
-            solo.CheckedChanged += (s, e) => updateEnabled();
-            host.CheckedChanged += (s, e) => updateEnabled();
-            join.CheckedChanged += (s, e) => updateEnabled();
-            updateEnabled();
-            var go = new Button { Left = 335, Top = 325, Width = 110, Text = ("Continue"), DialogResult = DialogResult.OK };
-            go.Click += (s,e) => { IPAddress parsed; if (join.Checked && !IPAddress.TryParse(ip.Text.Trim(), out parsed)) { MessageBox.Show(("Enter a valid IP address.")); f.DialogResult = DialogResult.None; } };
-            f.Controls.AddRange(new Control[] { solo, host, join, ipLabel, ip, bindLabel, bind, partyLabel, party, teamLabel, teamSize, distribution, go }); f.AcceptButton = go;
-            foreach (Control control in f.Controls) {
-                if (control is TextBox || control is ComboBox || control is Button) {
-                    control.BackColor = System.Drawing.Color.FromArgb(32, 42, 56);
-                    control.ForeColor = System.Drawing.Color.FromArgb(225, 232, 240);
-                }
-            }
-            go.FlatStyle = FlatStyle.Flat;
-            go.BackColor = System.Drawing.Color.FromArgb(35, 102, 155);
-            if (f.ShowDialog() != DialogResult.OK) return false;
-            selectedMode = solo.Checked ? PlayMode.Solo : host.Checked ? PlayMode.Host : PlayMode.Join;
-            selectedHost = ip.Text.Trim();
-            selectedBindIp = bind.SelectedItem == null ? "0.0.0.0" : bind.SelectedItem.ToString().Split(' ')[0];
-            expectedPlayers = (int)party.Value;
-            hostTeamSize = Math.Max(1, teamSize.SelectedIndex + 1);
-            try { File.WriteAllText(teamFile, expectedPlayers + "," + hostTeamSize); } catch { }
-            try { File.WriteAllText(file, selectedMode == PlayMode.Solo ? "0" : selectedMode == PlayMode.Host ? "1" : "2"); } catch { }
-            return true;
+            if (window.ShowDialog() != DialogResult.OK) return false;
+            selectedMode = (PlayMode)window.Mode;
+            selectedHost = window.HostIp;
+            selectedBindIp = window.BindIp;
+            expectedPlayers = window.Players;
+            hostTeamSize = window.HostTeam;
+            safeMode = window.SafeMode;
         }
+        try { File.WriteAllText(teamFile, expectedPlayers + "," + hostTeamSize); } catch { }
+        try { File.WriteAllText(file, ((int)selectedMode).ToString()); } catch { }
+        try { if (safeMode) File.WriteAllText(safeFile, ""); else File.Delete(safeFile); } catch { }
+        return true;
     }
 
     static List<string> LocalAddresses()
@@ -488,7 +444,27 @@ static class OfflineLauncher
             profile.Register(path, c.Body);
             canned[(string)req["method"] + " " + path] = c;
             byPath[path] = c;
+            var id = uuidPart.Match(path);
+            if (id.Success)
+            {
+                c.ObjectId = id.Value;
+                byShape[(string)req["method"] + " " + uuidPart.Replace(path, "*")] = c;
+            }
         }
+    }
+
+    // The recorded object of the same kind, carrying the id that was asked for.
+    static bool TryShape(string method, string path, out Canned found)
+    {
+        found = null;
+        var wanted = uuidPart.Match(path);
+        Canned source;
+        string shape = uuidPart.Replace(path, "*");
+        if (!wanted.Success || (!byShape.TryGetValue(method + " " + shape, out source) &&
+            !byShape.TryGetValue("GET " + shape, out source))) return false;
+        string body = Encoding.UTF8.GetString(source.Body).Replace(source.ObjectId, wanted.Value);
+        found = new Canned { Status = source.Status, Body = Encoding.UTF8.GetBytes(body) };
+        return true;
     }
 
     static void Serve(TcpListener listener)
@@ -571,7 +547,7 @@ static class OfflineLauncher
                         payload = Encoding.UTF8.GetBytes("Fireline Emulator for Fractured Space (offline launcher)");
                         Log(method + " /");
                     }
-                    else if (canned.TryGetValue(method + " " + path, out c) || byPath.TryGetValue(path, out c))
+                    else if (canned.TryGetValue(method + " " + path, out c) || byPath.TryGetValue(path, out c) || TryShape(method, path, out c))
                     {
                         status = c.Status; payload = RewriteIdentity(c.Body);
                         Log("hit  " + method + " /" + path);

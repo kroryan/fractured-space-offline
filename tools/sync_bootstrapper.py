@@ -14,7 +14,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PRESERVE = {'startgame-script.js': 'Preserve offline server ordering.',
             'results-script.js': 'Preserve live personal match-result recording.'}
-RETIRED = ['Makichika_MapJamming_P.pak', 'Makichika_ProtectorShield_P.pak', 'Makichika_VenturerSkins_P.pak']
+RETIRED = ['Makichika_MapJamming_P.pak', 'Makichika_ProtectorShield_P.pak', 'Makichika_VenturerSkins_P.pak',
+           # Same 22 files each as Event_Charon.pak / Event_Christmas.pak, without their load fixes.
+           'Makichika_CharonEvent_P.pak', 'Makichika_XmasEvent_P.pak']
 
 
 def update_manifest(file, name, destination, sha, remove=False):
@@ -33,7 +35,9 @@ def update_manifest(file, name, destination, sha, remove=False):
         if anchor not in text:
             raise ValueError('Could not locate platform manifest: ' + str(file))
         text = text.replace(anchor, anchor + line, 1)
-    file.write_text(text, encoding='utf-8')
+    # Keep the checkout line endings declared in .gitattributes.
+    with open(file, 'w', encoding='utf-8', newline='\r\n' if file.suffix == '.cs' else '\n') as stream:
+        stream.write(text)
 
 
 def main():
@@ -74,13 +78,14 @@ def main():
         for manifest in manifests:
             update_manifest(manifest, name, destination, sha)
     for name in RETIRED:
+        (ROOT / 'patch' / name).unlink(missing_ok=True)
         for manifest in manifests:
             update_manifest(manifest, name, '', '', remove=True)
     lock = {'repository': 'https://github.com/Tigerhacker/fractured-bootstrapper',
             'release': args.release, 'revision': args.revision, 'patch_level': level,
             'archive_sha256': hashlib.sha256(args.zip.read_bytes()).hexdigest(),
             'files': entries, 'retired_overlays': RETIRED,
-            'note': 'Release v2.0.1 includes the five fixes still marked testing in the tagged source. The published ZIP is authoritative for this integration.'}
+            'note': 'The published ZIP is authoritative for this integration. spserver.exe is installed as spserver_original.exe behind the co-op wrapper.'}
     (ROOT / 'tools/bootstrapper-lock.json').write_bytes((json.dumps(lock, indent=2) + '\n').encode('utf-8'))
 
 

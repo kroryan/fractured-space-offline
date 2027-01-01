@@ -7,7 +7,7 @@ function picker(flag, reply) {
     const requests = [];
     const context = {
         Player: { Rank: { Rank: 68 } }, DataStore: { getSeasonEpisode: () => ({ owned: true }) },
-        document: { querySelectorAll: () => [] }, setTimeout: fn => fn(),
+        document: { querySelectorAll: () => [] }, addEventListener: () => {}, setTimeout: fn => fn(),
         XMLHttpRequest: function () {
             this.open = (_, url) => { this.url = url; };
             this.send = () => requests.push(this);
@@ -31,6 +31,12 @@ assert.equal(active.getConfig('stage-one').find(x => x.Name === 'Online').IsLock
 assert(active.getConfig('stage-two-Training').some(x => x.Id === 'soloVsAiFrontline'));
 assert.equal(active.getConfig('stage-three-legacy').length, 5);
 assert(active.getConfig('stage-three-legacy').every(x => !x.IsLocked));
+const events = picker({ ...flag, events: ['charon', 'fog', 'oldtutorial', 'solo3v3', 'xmas'] }, { nonce: 'current' });
+const legacy = events.getConfig('stage-three-legacy').map(x => x.Id);
+assert.equal(legacy.length, 10);
+assert.equal(legacy[9], 'svaHorde');
+const safe = picker({ ...flag, events: ['fog', 'oldtutorial', 'solo3v3'] }, { nonce: 'current' });
+assert(!safe.getConfig('stage-three-legacy').some(x => ['svaCharonEvent', 'svaXmasEvent'].includes(x.Id)));
 assert.equal(picker(flag, { nonce: 'old' }).offline, false);
 assert.equal(picker(null, null).offline, false);
 assert.equal(picker({ ...flag, check: 'https://example.com/' }, { nonce: 'current' }).offline, false);

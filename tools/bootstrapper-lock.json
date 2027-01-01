@@ -1,9 +1,9 @@
 {
   "repository": "https://github.com/Tigerhacker/fractured-bootstrapper",
-  "release": "v2.0.1",
-  "revision": "db67933003c5dd453edd9d46ed20758c595affa4",
-  "patch_level": 34,
-  "archive_sha256": "790c579a21adb0d794c7d18267a5fbdd801cc9b8ad61644073364542a227ece1",
+  "release": "v2.1.2",
+  "revision": "d37135a968b4a9dbbc043478647fd5b5f6dc00c0",
+  "patch_level": 35,
+  "archive_sha256": "a0dc4e00669d433889d95d8e273dcfdd5a162d7482b2cedd6d486287d8a83018",
   "files": [
     {
       "file": "BaseEngine.ini",
@@ -15,8 +15,15 @@
     {
       "file": "Fractured Space.exe",
       "destination": "spacegame/Binaries/Win64/Fractured Space.exe",
-      "upstream_sha256": "432144749c867c9bb423e6970cd7a09de0672790bd2c727b4bef3ab596cad406",
-      "sha256": "432144749c867c9bb423e6970cd7a09de0672790bd2c727b4bef3ab596cad406",
+      "upstream_sha256": "db2250c7a29f7427215ac510ee9eb32c9d2bb89437eba8d9ef475e64ea7d4b01",
+      "sha256": "db2250c7a29f7427215ac510ee9eb32c9d2bb89437eba8d9ef475e64ea7d4b01",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
+      "file": "spserver.exe",
+      "destination": "spacegame/Binaries/Win64/spserver.exe",
+      "upstream_sha256": "0867f0d175a0ced06a25024a12efdd06cc5f80f72b00357e135b8c6c9febde73",
+      "sha256": "0867f0d175a0ced06a25024a12efdd06cc5f80f72b00357e135b8c6c9febde73",
       "adaptation": "Published payload, unchanged."
     },
     {
@@ -27,31 +34,66 @@
       "adaptation": "Published payload, unchanged."
     },
     {
+      "file": "Event_Charon.pak",
+      "destination": "spacegame/Content/BootstrapperPaks/Event_Charon.pak",
+      "upstream_sha256": "df58934b92ef8daa37e82e47e0b9563ba6546215d95d790ba809eef5462f5ee1",
+      "sha256": "df58934b92ef8daa37e82e47e0b9563ba6546215d95d790ba809eef5462f5ee1",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
+      "file": "Event_Christmas.pak",
+      "destination": "spacegame/Content/BootstrapperPaks/Event_Christmas.pak",
+      "upstream_sha256": "7de663defe674082b45a782b3d0cc6df676cf6567d0a845ee756e4d9c2e5340a",
+      "sha256": "7de663defe674082b45a782b3d0cc6df676cf6567d0a845ee756e4d9c2e5340a",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
       "file": "BP.pak",
       "destination": "spacegame/Content/Paks/BP.pak",
-      "upstream_sha256": "51fd7ea2aa695fb8761b245845c8bc8241c0fd1f6439f5136e86e0b630ee5245",
-      "sha256": "51fd7ea2aa695fb8761b245845c8bc8241c0fd1f6439f5136e86e0b630ee5245",
+      "upstream_sha256": "7247a7f93dd938f8e0b9113b8cd6d0384a45b5b4bf5909a6e4b491e79f3b9033",
+      "sha256": "7247a7f93dd938f8e0b9113b8cd6d0384a45b5b4bf5909a6e4b491e79f3b9033",
       "adaptation": "Published payload, unchanged."
     },
     {
       "file": "nsloctext.js",
       "destination": "spacegame/Content/UIResources/frontend/data/translations/nsloctext.js",
-      "upstream_sha256": "d677ad0f5d8efa53b7f24ef6574fa348d469de33e96033ad95c0f39316a71c0b",
-      "sha256": "d677ad0f5d8efa53b7f24ef6574fa348d469de33e96033ad95c0f39316a71c0b",
+      "upstream_sha256": "0af5b738f6b2188c9ed82298ddc57b43cce30ce67eada31d305a21cf2e650684",
+      "sha256": "0af5b738f6b2188c9ed82298ddc57b43cce30ce67eada31d305a21cf2e650684",
       "adaptation": "Published payload, unchanged."
     },
     {
       "file": "gamemodes-config.js",
       "destination": "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-config.js",
-      "upstream_sha256": "3c4faf4289b6cff79c4a7af42fd0d027b26ee8cde8b273da6ffdee9e095c5067",
-      "sha256": "3c4faf4289b6cff79c4a7af42fd0d027b26ee8cde8b273da6ffdee9e095c5067",
+      "upstream_sha256": "780991ec9a9da6a8a747e13db68c6187e05a171fd2d0e67fd11f630f7bd54576",
+      "sha256": "780991ec9a9da6a8a747e13db68c6187e05a171fd2d0e67fd11f630f7bd54576",
       "adaptation": "Published payload, unchanged."
     },
     {
       "file": "gamemodes-styles.css",
       "destination": "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-styles.css",
-      "upstream_sha256": "51b2eddc2dc7193bb954bc19f8706994ba7070d13fe2f7eedd079403a08e3a4d",
-      "sha256": "51b2eddc2dc7193bb954bc19f8706994ba7070d13fe2f7eedd079403a08e3a4d",
+      "upstream_sha256": "745ef4828c7c7165b161105767f1baf8a4952f20de2da1ef359d3ecdb3630b73",
+      "sha256": "745ef4828c7c7165b161105767f1baf8a4952f20de2da1ef359d3ecdb3630b73",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
+      "file": "charon-event.png",
+      "destination": "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/charon-event.png",
+      "upstream_sha256": "cb7d6efe2c0682342dde1b87170fdc3b8c397b6d5a132563e205884cca2de198",
+      "sha256": "cb7d6efe2c0682342dde1b87170fdc3b8c397b6d5a132563e205884cca2de198",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
+      "file": "fog-event.png",
+      "destination": "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/fog-event.png",
+      "upstream_sha256": "4e05dc1edc0cc3fff0837ecd0f9582989488045e63be0e71a218432e7b04ae05",
+      "sha256": "4e05dc1edc0cc3fff0837ecd0f9582989488045e63be0e71a218432e7b04ae05",
+      "adaptation": "Published payload, unchanged."
+    },
+    {
+      "file": "xmas-event.png",
+      "destination": "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/xmas-event.png",
+      "upstream_sha256": "d030283c97c009d8f1e1bf0db45cfa83c4840681a840ea45779309cc8644dcbf",
+      "sha256": "d030283c97c009d8f1e1bf0db45cfa83c4840681a840ea45779309cc8644dcbf",
       "adaptation": "Published payload, unchanged."
     },
     {
@@ -86,17 +128,20 @@
   "retired_overlays": [
     "Makichika_MapJamming_P.pak",
     "Makichika_ProtectorShield_P.pak",
-    "Makichika_VenturerSkins_P.pak"
+    "Makichika_VenturerSkins_P.pak",
+    "Makichika_CharonEvent_P.pak",
+    "Makichika_XmasEvent_P.pak"
   ],
-  "note": "Release v2.0.1 includes the five fixes still marked testing in the tagged source. The published ZIP is authoritative for this integration.",
+  "note": "The published ZIP is authoritative for this integration. spserver.exe is installed as spserver_original.exe behind the co-op wrapper.",
   "entitlements": {
-    "source": "Official v2.0.1 Debian package resources/data/fireline-responses.json",
-    "source_sha256": "1e7a51eaa0908fca96573951d7a39dd1803b02a21d60a667c5a1fabbfa693777",
+    "source": "Official v2.1.2 data/fireline-responses.json",
+    "source_sha256": "e514b7ec2ff0fee2c4af41386ee8d154dcd09780f8cfb12d7aa9668b7a3e485a",
     "routes": [
       "/o/_identities/197a97fc-4179-43f4-b009-9432ac0c8e53/licenses",
+      "/offers/purchase_info",
       "/o/_identities/197a97fc-4179-43f4-b009-9432ac0c8e53/licenses",
       "/licenses/bundle/check"
     ],
-    "policy": "Only license/bundle routes imported; profile, statistics, crew XP and identity rewriting preserved."
+    "policy": "License, bundle and owned-crew routes imported; crew XP only added for crew missing locally; profile, statistics and identity rewriting preserved."
   }
 }

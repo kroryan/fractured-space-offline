@@ -1,31 +1,24 @@
-# Bootstrapper 2.0.1 offline integration
+# Bootstrapper 2.1.2 offline integration
 
 The reviewed source is `Tigerhacker/fractured-bootstrapper` at
-`db67933003c5dd453edd9d46ed20758c595affa4`. The authoritative published payload
-is release **v2.0.1**, published 2026-11-25, patch level **34**. Its ZIP and
-Debian package contain newer files than the tag's source manifest (which still
-says patch level 33 and labels five patches testing). Those five fixes are
-explicitly listed in the published release notes. `tools/bootstrapper-lock.json`
-records the exact published ZIP digest and each imported file digest; this
-project uses patch level **35** to distinguish its offline adaptations.
+`d37135a`, release **v2.1.2**, upstream patch level **35**.
+`tools/bootstrapper-lock.json` records the published ZIP digest and each
+imported file digest. This project uses patch level **36**.
 
 | Area | Integration |
 | --- | --- |
-| Client executable | Published executable, including null Steam lobby guard, dead-missile warning filtering and drafting cache refresh. |
-| BP.pak | Published HUD/automation fixes, minimap jamming, Protector shield field and Venturer skin bindings. |
-| Game mode UI | Published Frontline panel, Solo/Legacy layouts, translations and styles. |
-| Entitlements | Only the two license responses (1,237 licenses each) and bundle check (697 licenses) from the published package. Existing identity rewriting remains. |
-| Local launch state | Free loopback port, random per-process nonce and CORS-enabled launch check. A stale flag cannot identify an active offline session. |
-| Network configuration | Published BaseEngine.ini, including ConfiguredInternetSpeed=200000 and ConfiguredLanSpeed=800000. This does not claim server throughput or Last Stand stability was measured. |
-| Linux | Declared Steam Linux Runtime, Flatpak Steam HOME fallback, AppImage environment cleanup, waitforexitandrun, case-insensitive lookup and retained launch output. |
-| Preserved local behavior | Offline result recording in results-script.js, server ordering in startgame-script.js, account identity rewriting, personal statistics, host/guest admission and F1 trainer. |
-| Excluded online application features | Discord authentication, avatar HTTP service, Electron UI/auto-updater, online backend selection and online package distribution. |
+| Client and server executables | Published files. Both mount `spacegame/Content/BootstrapperPaks`; `-NoBootstrapperPaks` skips it in the client. |
+| `spserver.exe` | Installed as `spserver_original.exe`, because the co-op wrapper holds the `spserver.exe` name. Only five bytes of existing code differ from stock (the pak-folder hook), so the trainer's guards still match. |
+| Event paks | `Event_Charon.pak` and `Event_Christmas.pak` in `BootstrapperPaks`, the only folder the patch may create. A pak the player disabled stays disabled when patching again. |
+| Launch state | `bootstrapper-launch.json` also lists the installed event episodes, so the Legacy page never offers a missing map. |
+| Entitlements | Licenses, bundle check and owned crew. Crew XP is added only for crew without a local value. Upstream now stores decoded JSON; the sync script converts it to the recorded string format. |
+| Preserved local behavior | Result recording in `results-script.js`, server ordering in `startgame-script.js`, the drafting UI including its Eye Assault entry, identities, statistics, co-op admission and the F1 trainer. |
+| Steam presence | Windows launcher, in process; Proton already registers the game on Linux. |
+| Excluded | Discord authentication and avatars, Electron UI, auto-updater, online backend selection. |
 
-`Makichika_MapJamming_P.pak`, `Makichika_ProtectorShield_P.pak` and
-`Makichika_VenturerSkins_P.pak` are superseded by the published BP.pak. Both
-platforms retire them with recovery copies so they cannot override newer
-assets. The normal edition also retires a leftover Expanse test PAK. Profiles
-and recorded player progress are preserved.
+Retired paks: the three visual overlays now in `BP.pak`, and Makichika's two
+event paks. The latter contain the same 22 files each as `Event_*.pak` without
+upstream's load fixes, and their `_P` suffix would override them.
 
 ## Repeating the update
 
@@ -39,7 +32,7 @@ and recorded player progress are preserved.
    every preserved local adaptation against the corresponding new upstream file.
 3. If entitlements changed, extract only `resources/data/fireline-responses.json`
    from the official package and review it. Run
-   `python tools/sync_bootstrapper_entitlements.py --source <file> --apply`.
+   `python tools/sync_bootstrapper_entitlements.py --source <file> --release <tag> --apply`.
    Do not import captured statistics, crew XP or player progression.
 4. Review retired overlays and update migration code alongside both manifests.
    Bump this project's version/patch level, changelog and notices. Build with

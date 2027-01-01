@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fractured Space Offline - Linux launcher (quick and dirty).
+"""Fractured Space Offline - Linux launcher.
 
 - Finds the Fractured Space install in your Steam libraries
 - Applies the client patch (from ../patch, verified by SHA-256; originals backed up)
@@ -7,14 +7,24 @@
 - Runs a local Fireline emulator on a free localhost port (recorded responses)
 - Starts the game in windowed fullscreen and stops the server when it exits
 
-Only needs Python 3.7+ (standard library). Environment overrides:
+Only needs Python 3.7+ (standard library). The launcher window uses GTK 3 when
+PyGObject is installed; zenity/kdialog dialogs are the fallback.
+
+Options:
+  --solo | --host | --join IP   skip the launcher window
+  --safe-mode                   start without any extra paks
+  --restore                     put the original game files back
+  --server-only                 run only the local server
+
+Environment overrides:
   FSO_GAME_DIR   path to the game folder (.../steamapps/common/Space)
   FSO_PROTON     path to a Proton folder or its 'proton' script
   FSO_PORT       local server port (default: choose a free port)
   FSO_USE_RUNTIME  set to 0 to bypass the Steam Linux Runtime container
 """
-import glob
+import argparse
 import atexit
+import glob
 import uuid
 import base64
 import hashlib
@@ -24,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
@@ -35,6 +46,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_store import ProfileStore, MatchRecorder
 from proton_support import case_path, launch_command
+import bootstrapper_paks
 
 APP = "Fractured Space Offline"
 APPID = "310380"
@@ -53,11 +65,25 @@ ACTIVE_IDENTITY = os.environ.get("FSO_PLAYER_ID", RECORDED_IDENTITY)
 GAME_EXE_REL = "spacegame/Binaries/Win64/Fractured Space.exe"
 BACKUP_DIR = "fractured-offline-backup"
 SERVER_EXE_REL = "spacegame/Binaries/Win64/spserver.exe"
-PATCH_LEVEL = 35
+PATCH_LEVEL = 36
 OFFLINE_MARKER = "fractured-space-offline.json"
+SERVER_ORIGINAL = "spserver_original.exe"
+WRAPPER_MAX_SIZE = 4 << 20  # the real server is over 50 MB; the wrapper is a few KB
+SETTINGS = os.path.join(STATE_DIR, "settings.json")
+# The only folders the patch may create. Any other missing folder means a broken install.
+CREATE_DIRS = {"spacegame/Content/BootstrapperPaks"}
+RETIRED_PAKS = (
+    "Makichika_MapJamming_P.pak", "Makichika_ProtectorShield_P.pak", "Makichika_VenturerSkins_P.pak",
+    "Makichika_CharonEvent_P.pak", "Makichika_XmasEvent_P.pak", "FSO_Expanse_Experimental_P.pak")
 
 PATCH = [
-    ("gamemodes-styles.css", "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-styles.css", "51b2eddc2dc7193bb954bc19f8706994ba7070d13fe2f7eedd079403a08e3a4d"),
+    ("xmas-event.png", "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/xmas-event.png", "d030283c97c009d8f1e1bf0db45cfa83c4840681a840ea45779309cc8644dcbf"),
+    ("fog-event.png", "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/fog-event.png", "4e05dc1edc0cc3fff0837ecd0f9582989488045e63be0e71a218432e7b04ae05"),
+    ("charon-event.png", "spacegame/Content/UIResources/frontend/views/gamemodes/images/legacy/charon-event.png", "cb7d6efe2c0682342dde1b87170fdc3b8c397b6d5a132563e205884cca2de198"),
+    ("Event_Christmas.pak", "spacegame/Content/BootstrapperPaks/Event_Christmas.pak", "7de663defe674082b45a782b3d0cc6df676cf6567d0a845ee756e4d9c2e5340a"),
+    ("Event_Charon.pak", "spacegame/Content/BootstrapperPaks/Event_Charon.pak", "df58934b92ef8daa37e82e47e0b9563ba6546215d95d790ba809eef5462f5ee1"),
+    ("spserver.exe", "spacegame/Binaries/Win64/spserver.exe", "0867f0d175a0ced06a25024a12efdd06cc5f80f72b00357e135b8c6c9febde73"),
+    ("gamemodes-styles.css", "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-styles.css", "745ef4828c7c7165b161105767f1baf8a4952f20de2da1ef359d3ecdb3630b73"),
     ("BaseEngine.ini", "Engine/Config/BaseEngine.ini", "047690ae6ce7ba5c0c7a5c8ab5b786050f02f985f3f8958f4d66f85ad1223dd4"),
     ("player.js", "spacegame/Content/UIResources/frontend/script/player.js", "8e722a3a5205808fc84cad489c0e9f0c70ccac96bdc43ba58006400429c8ffaa"),
     ("common.js", "spacegame/Content/UIResources/frontend/script/common.js", "42c777e308cbbbb147ad95c9ba84e116f696f8c9c98e800ee1f769a551b37d2c"),
@@ -65,16 +91,14 @@ PATCH = [
     ("mode-selector.js", "spacegame/Content/UIResources/frontend/drafting/mode-selector.js", "9b83c60984b50c2ce82fd6690e808b10acc9332df076000781cc994b97d07be7"),
     ("drafting-style.css", "spacegame/Content/UIResources/frontend/drafting/drafting-style.css", "141794cd40ffbf06c30d3f05cdaea2be05fc6c60384143922b7dbf5dd6b45079"),
     ("drafting-script.js", "spacegame/Content/UIResources/frontend/drafting/drafting-script.js", "f0123b19191d9208581fd8a77dcd9c440af1d8f3cff1b6811dce16aafa5cfdb1"),
-    ("Makichika_XmasEvent_P.pak", "spacegame/Content/Paks/Makichika_XmasEvent_P.pak", "c20482888a928d878548da0ef51073abcdb7ef6bf9e3c51cfdb793bf5a419a48"),
     ("Makichika_DiscordAvatars_P.pak", "spacegame/Content/Paks/Makichika_DiscordAvatars_P.pak", "9ef2d2f35d9ef8df8a0e26258992a6e018db5f47d50e2cef8bc012017812a23c"),
-    ("Makichika_CharonEvent_P.pak", "spacegame/Content/Paks/Makichika_CharonEvent_P.pak", "8718acfd43663cd9613a5c2993e2596b23f081b57490db1beefe9826d491fde2"),
-    ("Fractured Space.exe", "spacegame/Binaries/Win64/Fractured Space.exe", "432144749c867c9bb423e6970cd7a09de0672790bd2c727b4bef3ab596cad406"),
+    ("Fractured Space.exe", "spacegame/Binaries/Win64/Fractured Space.exe", "db2250c7a29f7427215ac510ee9eb32c9d2bb89437eba8d9ef475e64ea7d4b01"),
     ("ClientConfig.json", "spacegame/ClientConfig.json", "0087a651ad5fbb235fa438b8d3a3f47cf2f6b11b3f88c528f82c48ccdc8d4b91"),
     ("startgame-script.js", "spacegame/Content/UIResources/frontend/views/startgame/startgame-script.js", "1c62a37d09fc3930aa97e7b798c337e95ce1d24be4829fa15e62eb23de7711af"),
     ("startgame-style.css", "spacegame/Content/UIResources/frontend/views/startgame/startgame-style.css", "49e856f3667e0c22db18a8c864c62ae66f1e1e2940d0efb783955ea6e0460301"),
-    ("gamemodes-config.js", "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-config.js", "3c4faf4289b6cff79c4a7af42fd0d027b26ee8cde8b273da6ffdee9e095c5067"),
-    ("nsloctext.js", "spacegame/Content/UIResources/frontend/data/translations/nsloctext.js", "d677ad0f5d8efa53b7f24ef6574fa348d469de33e96033ad95c0f39316a71c0b"),
-    ("BP.pak", "spacegame/Content/Paks/BP.pak", "51fd7ea2aa695fb8761b245845c8bc8241c0fd1f6439f5136e86e0b630ee5245"),
+    ("gamemodes-config.js", "spacegame/Content/UIResources/frontend/views/gamemodes/gamemodes-config.js", "780991ec9a9da6a8a747e13db68c6187e05a171fd2d0e67fd11f630f7bd54576"),
+    ("nsloctext.js", "spacegame/Content/UIResources/frontend/data/translations/nsloctext.js", "0af5b738f6b2188c9ed82298ddc57b43cce30ce67eada31d305a21cf2e650684"),
+    ("BP.pak", "spacegame/Content/Paks/BP.pak", "7247a7f93dd938f8e0b9113b8cd6d0384a45b5b4bf5909a6e4b491e79f3b9033"),
     ("results-script.js", "spacegame/Content/UIResources/frontend/views/results/results-script.js", "c3cf69101faccd85c84c54102a377fb16f8cd05ed18ea7ca2beef3d3303d4852"),
     ("hangar-script.js", "spacegame/Content/UIResources/frontend/views/hangar/hangar-script.js", "b3290327dfa2c94af87a58aa13b3021706f5685f249edbcd1a34bbb40ff8eede"),
 ]
@@ -123,108 +147,101 @@ def log(msg):
             pass
 
 
+class LaunchError(Exception):
+    """A problem the player has to act on; the message is shown as is."""
+
+
 def fail(msg):
-    log("ERROR: " + msg)
-    # Show a dialog when started from a desktop launcher (no terminal)
-    for cmd in (["zenity", "--error", "--title", APP, "--text", msg],
+    raise LaunchError(msg)
+
+
+def show_error(msg):
+    """Show a dialog when started from a desktop launcher (no terminal)."""
+    for cmd in (["zenity", "--error", "--no-markup", "--title", APP, "--text", msg],
                 ["kdialog", "--title", APP, "--error", msg],
                 ["notify-send", APP, msg]):
         if shutil.which(cmd[0]):
             try:
                 subprocess.run(cmd, check=False)
-                break
+                return
             except OSError:
                 pass
-    sys.exit(1)
+
+
+def load_settings():
+    try:
+        with open(SETTINGS, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(values):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    temp = SETTINGS + ".tmp"
+    with open(temp, "w", encoding="utf-8") as fh:
+        json.dump(values, fh, indent=2)
+    os.replace(temp, SETTINGS)
+
+
+def ask_join_approval(peer, team):
+    msg = "Player %s requests to join team %d. Accept?" % (peer, team)
+    try:
+        if shutil.which("zenity"):
+            return subprocess.run(["zenity", "--question", "--title=" + APP, "--text=" + msg]).returncode == 0
+        if shutil.which("kdialog"):
+            return subprocess.run(["kdialog", "--yesno", msg, "--title", APP]).returncode == 0
+    except OSError:
+        pass
+    return False
+
+
+def dialog_choice(text, rows, selected):
+    """One choice from (value, label) rows through zenity/kdialog; None when cancelled."""
+    labels = {label: value for value, label in rows}
+    if shutil.which("zenity"):
+        cells = [cell for value, label in rows for cell in ("TRUE" if value == selected else "FALSE", label)]
+        p = subprocess.run(["zenity", "--list", "--radiolist", "--title=" + APP, "--text=" + text,
+                            "--column=", "--column=Option"] + cells, capture_output=True, text=True)
+        return labels.get(p.stdout.strip()) if p.returncode == 0 else None
+    cells = [cell for value, label in rows for cell in (value, label, "on" if value == selected else "off")]
+    p = subprocess.run(["kdialog", "--title", APP, "--radiolist", text] + cells, capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
 
 
 def choose_mode():
-    """Remember and present the launcher start screen using desktop-native dialogs."""
-    state = os.path.join(STATE_DIR, "launcher-mode")
-    try:
-        with open(state, encoding="utf-8") as fh:
-            last = fh.read().strip()
-    except OSError:
-        last = "solo"
-    labels = ["Play solo vs bots", "Create co-op game", "Join co-op game"]
-    if shutil.which("zenity"):
-        try:
-            p = subprocess.run(["zenity", "--list", "--radiolist", "--title=" + APP,
-                                "--text=Choose a game mode", "--column=", "--column=Mode",
-                                "TRUE" if last == "solo" else "FALSE", labels[0],
-                                "TRUE" if last == "host" else "FALSE", labels[1],
-                                "TRUE" if last == "join" else "FALSE", labels[2]],
-                               capture_output=True, text=True)
-            if p.returncode:
-                return None
-            mode = {labels[0]: "solo", labels[1]: "host", labels[2]: "join"}.get(p.stdout.strip())
-        except OSError:
-            mode = "solo"
-    elif shutil.which("kdialog"):
-        p = subprocess.run(["kdialog", "--title", APP, "--radiolist", "Choose a game mode",
-                            labels[0], "solo", "on" if last == "solo" else "off",
-                            labels[1], "host", "on" if last == "host" else "off",
-                            labels[2], "join", "on" if last == "join" else "off"], capture_output=True, text=True)
+    """Fallback start screen with desktop-native dialogs. Returns session options, or None if cancelled."""
+    last = load_settings()
+    if not shutil.which("zenity") and not shutil.which("kdialog"):
+        log("No GTK, zenity or kdialog found; defaulting to solo mode.")
+        return {"mode": "solo"}
+    options = {"mode": dialog_choice("Choose a game mode", [
+        ("solo", "Play solo vs bots"), ("host", "Create co-op game"), ("join", "Join co-op game")],
+        last.get("mode", "solo"))}
+    if not options["mode"]:
+        return None
+    if options["mode"] == "join":
+        text = "Host IP address"
+        p = subprocess.run(["zenity", "--entry", "--title=" + APP, "--text=" + text, "--entry-text=" + last.get("host_ip", "")]
+                           if shutil.which("zenity") else
+                           ["kdialog", "--title", APP, "--inputbox", text, last.get("host_ip", "")], capture_output=True, text=True)
         if p.returncode:
             return None
-        mode = p.stdout.strip()
-    else:
-        log("No zenity/kdialog found; defaulting to solo mode.")
-        return "solo"
-    if mode:
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(state, "w", encoding="utf-8") as fh:
-            fh.write(mode)
-    if mode == "join":
-        if shutil.which("zenity"):
-            p = subprocess.run(["zenity", "--entry", "--title=" + APP, "--text=Host IP address"], capture_output=True, text=True)
-            if p.returncode:
+        options["host_ip"] = p.stdout.strip()
+    if options["mode"] == "host":
+        addresses = [(a.split()[0], a) for a in local_ipv4_addresses()]
+        if addresses:
+            options["bind_ip"] = dialog_choice("Choose the address guests will connect to", addresses, addresses[0][0])
+            if not options["bind_ip"]:
                 return None
-            os.environ["FSO_COOP_HOST"] = p.stdout.strip()
-        elif shutil.which("kdialog"):
-            p = subprocess.run(["kdialog", "--title", APP, "--inputbox", "Host IP address"], capture_output=True, text=True)
-            if p.returncode:
-                return None
-            os.environ["FSO_COOP_HOST"] = p.stdout.strip()
-        else:
-            fail("Install zenity or kdialog to enter the host IP.")
-    if mode == "host":
-        addresses = local_ipv4_addresses()
-        if addresses and shutil.which("zenity"):
-            p = subprocess.run(["zenity", "--list", "--radiolist", "--title=" + APP,
-                                "--text=Choose the address guests will connect to", "--column=", "--column=Address",
-                                *sum((["TRUE" if i == 0 else "FALSE", a] for i, a in enumerate(addresses)), [])],
-                               capture_output=True, text=True)
-            if p.returncode: return None
-            os.environ["FSO_BIND_HOST"] = p.stdout.strip().split()[0]
-        elif addresses:
-            os.environ["FSO_BIND_HOST"] = addresses[0].split()[0]
-        if shutil.which("zenity"):
-            p = subprocess.run(["zenity", "--forms", "--title=" + APP,
-                                "--text=Choose the co-op human team distribution",
-                                "--add-entry=Total human players (2-4, including you)",
-                                "--add-entry=Humans on your team (1-total)"], capture_output=True, text=True)
-            if p.returncode: return None
-            try: party_size, host_team_size = [int(x.strip()) for x in p.stdout.strip().split("|")]
-            except (ValueError, TypeError): fail("Enter a valid player count and host-team size.")
-        elif shutil.which("kdialog"):
-            p = subprocess.run(["kdialog", "--title", APP, "--inputbox",
-                                "Total human players (2-4, including you)", "2"], capture_output=True, text=True)
-            if p.returncode: return None
-            try: party_size = int(p.stdout.strip())
-            except ValueError: fail("Enter a valid total human-player count.")
-            p = subprocess.run(["kdialog", "--title", APP, "--inputbox",
-                                "Humans on your team (1-%d)" % party_size, str(party_size)], capture_output=True, text=True)
-            if p.returncode: return None
-            try: host_team_size = int(p.stdout.strip())
-            except ValueError: fail("Enter a valid host-team size.")
-        else:
-            party_size, host_team_size = 2, 2
-        if not 2 <= party_size <= 4 or not 1 <= host_team_size <= party_size:
-            fail("Choose 2-4 human players and a host-team size from 1 to that total.")
-        os.environ["FSO_PARTY_SIZE"] = str(party_size)
-        os.environ["FSO_HOST_TEAM_SIZE"] = str(host_team_size)
-    return mode
+        splits = [("%d,%d" % (total, mine), "%d players: %d on your team, %d on the other" % (total, mine, total - mine))
+                  for total in range(2, 5) for mine in range(total, 0, -1)]
+        split = dialog_choice("Choose the co-op human team distribution", splits, "2,2")
+        if not split:
+            return None
+        options["party_size"], options["host_team_size"] = map(int, split.split(","))
+    return options
 
 
 def local_ipv4_addresses():
@@ -239,20 +256,21 @@ def local_ipv4_addresses():
         m = re.search(r"\d+:\s+([^ ]+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)", line)
         if not m: continue
         name, ip = m.groups()
-        vpn = name.lower().startswith(("tailscale", "zt", "ham", "radmin"))
+        vpn = named = name.lower().startswith(("tailscale", "zt", "ham", "radmin"))
         try:
             addr = ipaddress.ip_address(ip)
             vpn = vpn or addr in ipaddress.ip_network("100.64.0.0/10") or addr in ipaddress.ip_network("25.0.0.0/8") or addr in ipaddress.ip_network("26.0.0.0/8") or addr in ipaddress.ip_network("192.168.191.0/24") or addr in ipaddress.ip_network("192.168.192.0/24") or addr in ipaddress.ip_network("10.147.0.0/16")
         except ValueError:
             pass
-        items.append((0 if vpn else 1, name, ip))
+        items.append((0 if named else 1 if vpn else 2, name, ip))
     items.sort()
     return ["%s  (%s)" % (ip, name) for _, name, ip in items]
 
 
 class AdmissionServer:
     """TCP join-only service. It has no remote account or server admin API."""
-    def __init__(self, state_file, team_file, party_size, host_team_size):
+    def __init__(self, state_file, team_file, party_size, host_team_size, approve=ask_join_approval, bind_ip="0.0.0.0"):
+        self._approval = approve
         self.state_file = state_file
         self.team_file = team_file
         self.party_size = max(2, min(4, int(party_size)))
@@ -273,20 +291,9 @@ class AdmissionServer:
         self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind((os.environ.get("FSO_BIND_HOST", "0.0.0.0"), 8090)); self.sock.listen(16); self.sock.settimeout(1)
+        self.sock.bind((bind_ip, 8090)); self.sock.listen(16); self.sock.settimeout(1)
         self.running = True
         threading.Thread(target=self._serve, daemon=True).start()
-
-    def _approval(self, peer, team):
-        msg = "Player %s requests to join team %d. Accept?" % (peer, team)
-        try:
-            if shutil.which("zenity"):
-                return subprocess.run(["zenity", "--question", "--title=" + APP, "--text=" + msg]).returncode == 0
-            if shutil.which("kdialog"):
-                return subprocess.run(["kdialog", "--yesno", msg, "--title", APP]).returncode == 0
-        except OSError:
-            pass
-        return False
 
     def _reserve_team(self, token):
         teams = list(self.session_teams.values()) + list(self.pending_teams.values())
@@ -355,11 +362,11 @@ class AdmissionServer:
 
 
 class UdpRelay:
-    def __init__(self, admission):
+    def __init__(self, admission, bind_ip="0.0.0.0"):
         self.admission = admission
         self.routes = {}; self.lock = threading.Lock(); self.running = True
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind((os.environ.get("FSO_BIND_HOST", "0.0.0.0"), 7777)); self.sock.settimeout(1)
+        self.sock.bind((bind_ip, 7777)); self.sock.settimeout(1)
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):
@@ -442,18 +449,56 @@ def is_game_dir(p):
     return bool(p) and all(case_path(os.path.join(p, name)) for name in ('Engine', 'launcher', 'spacegame/Binaries/Win64'))
 
 
+def game_from_selection(path):
+    """The game folder for a folder the player picked: itself, a parent, or steamapps/common/Space below it."""
+    current = os.path.abspath(path)
+    for below in ("", "Space", "common/Space", "steamapps/common/Space"):
+        candidate = case_path(os.path.join(current, below))
+        if is_game_dir(candidate):
+            return candidate
+    while os.path.dirname(current) != current:
+        current = os.path.dirname(current)
+        if is_game_dir(current):
+            return current
+    return None
+
+
+def find_compatdata(lib, roots):
+    """The game's Proton prefix: beside its own library, else any Steam library that has one."""
+    beside = os.path.join(lib, "compatdata", APPID)
+    if os.path.isdir(beside) or os.path.basename(os.path.normpath(lib)).lower() == "steamapps":
+        return beside
+    for root in roots:
+        for other in library_folders(root):
+            if os.path.isdir(os.path.join(other, "compatdata", APPID)):
+                return os.path.join(other, "compatdata", APPID)
+    return os.path.join(STATE_DIR, "compatdata", APPID)
+
+
 def find_game(roots):
     env = os.environ.get("FSO_GAME_DIR")
     if env:
         if is_game_dir(env):
             return env, os.path.normpath(os.path.join(env, "..", ".."))
         fail("FSO_GAME_DIR does not look like the Fractured Space folder:\n" + env)
+    chosen = load_settings().get("game_dir")
+    if chosen and is_game_dir(chosen):
+        return chosen, os.path.normpath(os.path.join(chosen, "..", ".."))
     for root in roots:
         for lib in library_folders(root):
             p = case_path(os.path.join(lib, "common", "Space"))
             if is_game_dir(p):
                 return p, lib
     return None, None
+
+
+def owning_root(roots, lib):
+    """The Steam client whose library holds the game (native and Flatpak Steam can coexist)."""
+    real = os.path.realpath(lib)
+    for root in roots:
+        if real in [os.path.realpath(l) for l in library_folders(root)]:
+            return root
+    return roots[0] if roots else os.path.expanduser("~/.steam/root")
 
 
 def proton_version_key(path):
@@ -463,71 +508,139 @@ def proton_version_key(path):
     return (stable, nums)
 
 
-def find_proton(roots):
+def find_protons(roots):
+    """Every installed Proton script, the automatic choice first."""
+    found = []
+    for root in roots:
+        for lib in library_folders(root):
+            found += glob.glob(os.path.join(glob.escape(lib), "common", "Proton*", "proton"))
+        found += glob.glob(os.path.join(glob.escape(root), "compatibilitytools.d", "*", "proton"))
+    for extra in ("/usr/share/steam/compatibilitytools.d", "/usr/local/share/steam/compatibilitytools.d"):
+        found += glob.glob(os.path.join(extra, "*", "proton"))
+    unique = {os.path.realpath(f): f for f in found if os.path.isfile(f)}
+    # Prefer Valve's numbered Proton, then GE/custom builds, then Experimental
+    return sorted(unique.values(), reverse=True, key=lambda f: (
+        bool(re.match(r"Proton \d", os.path.basename(os.path.dirname(f)))),) + proton_version_key(f))
+
+
+def find_proton(roots, preferred=None):
     env = os.environ.get("FSO_PROTON")
     if env:
         p = env if os.path.basename(env) == "proton" else os.path.join(env, "proton")
         if os.path.isfile(p):
             return p
         fail("FSO_PROTON does not point to a Proton install:\n" + env)
-    found = []
-    for root in roots:
-        for lib in library_folders(root):
-            found += glob.glob(os.path.join(lib, "common", "Proton*", "proton"))
-        found += glob.glob(os.path.join(root, "compatibilitytools.d", "*", "proton"))
-    for extra in ("/usr/share/steam/compatibilitytools.d", "/usr/local/share/steam/compatibilitytools.d"):
-        found += glob.glob(os.path.join(extra, "*", "proton"))
-    found = [f for f in found if os.path.isfile(f)]
-    if not found:
-        return None
-    # Prefer Valve's numbered Proton, then GE/custom builds, then Experimental
-    valve = [f for f in found if os.path.basename(os.path.dirname(f)).startswith("Proton ")]
-    pool = valve or found
-    return sorted(pool, key=proton_version_key)[-1]
+    if preferred and os.path.isfile(preferred):
+        return preferred
+    found = find_protons(roots)
+    return found[0] if found else None
 
 
 # ---------------------------------------------------------------- patch
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+sha256_file = bootstrapper_paks.sha256_file
+
+
+def resolve_dest(game, rel):
+    """On-disk target of a patch file, matching existing folders case-insensitively like Wine."""
+    dest = case_path(os.path.join(game, rel))
+    if dest:
+        return dest
+    folder = case_path(os.path.dirname(os.path.join(game, rel)))
+    if not folder and os.path.dirname(rel) in CREATE_DIRS:
+        folder = os.path.join(case_path(os.path.join(game, os.path.dirname(os.path.dirname(rel)))) or "",
+                              os.path.basename(os.path.dirname(rel)))
+    return os.path.join(folder, os.path.basename(rel)) if folder else None
+
+
+def keep_original(game, rel, current):
+    """Record the file the patch replaces, once, so --restore can undo every update."""
+    saved = os.path.join(game, BACKUP_DIR, rel)
+    if os.path.exists(saved) or os.path.exists(saved + ".fso-absent"):
+        return
+    os.makedirs(os.path.dirname(saved), exist_ok=True)
+    if os.path.isfile(current):
+        shutil.copy2(current, saved)
+    else:
+        open(saved + ".fso-absent", "w").close()
+
+
+def write_verified(source, dest, sha):
+    """Replace a game file only once the complete, verified copy is on disk."""
+    temp = dest + ".fso-tmp"
+    try:
+        shutil.copyfile(source, temp)
+        if sha256_file(temp) != sha:
+            fail("Could not write a valid copy of %s. Check the free disk space." % os.path.basename(dest))
+        if os.path.exists(dest):
+            shutil.copymode(dest, temp)
+        os.replace(temp, dest)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def prepare_server(game):
+    """Give the co-op wrapper the spserver.exe name; the real server moves to spserver_original.exe.
+
+    Returns where the patched dedicated server belongs, or None if the game has no server.
+    """
+    server = case_path(os.path.join(game, SERVER_EXE_REL))
+    wrapper = os.path.join(DATA_DIR, "spserver-wrapper.exe")
+    folder = case_path(os.path.dirname(os.path.join(game, SERVER_EXE_REL)))
+    original = os.path.join(folder, SERVER_ORIGINAL) if folder else ""
+    if not server:
+        return None
+    is_wrapper = os.path.getsize(server) < WRAPPER_MAX_SIZE
+    if not is_wrapper:
+        keep_original(game, SERVER_EXE_REL, server)
+    if not os.path.isfile(wrapper):
+        return original if is_wrapper and os.path.isfile(original) else server
+    if not os.path.isfile(original):
+        if is_wrapper:
+            fail("The dedicated server is missing from the game folder. Verify the game files in Steam, then try again.")
+        shutil.copy2(server, original)
+    if sha256_file(server) != sha256_file(wrapper):
+        write_verified(wrapper, server, sha256_file(wrapper))
+        log("Installed co-op server wrapper (original backed up).")
+    return original
 
 
 def patch_game(game):
     log("Checking game patch...")
-    backup = os.path.join(game, BACKUP_DIR)
     offline_marker = os.path.join(game, OFFLINE_MARKER)
     bootlegger_marker = os.path.join(game, "bootlegger.json")
-    other_bootstrapper_owns_patch = os.path.isfile(bootlegger_marker) and not os.path.isfile(offline_marker)
+    targets = {}
     for src, rel, sha in PATCH:
-        if not case_path(os.path.dirname(os.path.join(game, rel))):
+        targets[src] = resolve_dest(game, rel)
+        if not targets[src]:
             fail('A required game folder is missing: ' + os.path.dirname(rel) + '. Verify the Steam installation before retrying.')
-    if other_bootstrapper_owns_patch:
+    if os.path.isfile(bootlegger_marker) and not os.path.isfile(offline_marker):
         for src, rel, sha in PATCH:
-            dest = case_path(os.path.join(game, rel)) or os.path.join(game, rel)
-            if not os.path.isfile(dest) or sha256_file(dest) != sha:
+            if not os.path.isfile(targets[src]) or sha256_file(targets[src]) != sha:
                 fail("A different online Bootstrapper patch is active in this game folder. "
                      "It was left untouched. Update or uninstall that patch, then try again.")
+    server = prepare_server(game)
     for src, rel, sha in PATCH:
-        dest = case_path(os.path.join(game, rel)) or os.path.join(case_path(os.path.dirname(os.path.join(game, rel))) or os.path.dirname(os.path.join(game, rel)), os.path.basename(rel))
+        dest = targets[src]
+        if rel == SERVER_EXE_REL:
+            if not server:
+                continue
+            dest = server
+        elif rel.startswith(bootstrapper_paks.FOLDER + "/"):
+            dest = bootstrapper_paks.install_path(dest)
         if os.path.isfile(dest) and sha256_file(dest) == sha:
             continue
         srcp = os.path.join(PATCH_DIR, src)
         if sha256_file(srcp) != sha:
             fail("Bundled patch file is corrupted: " + src)
-        if os.path.isfile(dest):
-            b = os.path.join(backup, rel)
-            if not os.path.exists(b) and not os.path.exists(b + '.fso-absent'):
-                os.makedirs(os.path.dirname(b), exist_ok=True)
-                shutil.copy2(dest, b)
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        shutil.copyfile(srcp, dest)
+        if rel != SERVER_EXE_REL:  # prepare_server already kept the original server
+            keep_original(game, rel, dest)
+        if os.path.dirname(rel) in CREATE_DIRS:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+        write_verified(srcp, dest, sha)
         log("  patched " + src)
-    for name in ('Makichika_MapJamming_P.pak', 'Makichika_ProtectorShield_P.pak',
-                 'Makichika_VenturerSkins_P.pak', 'FSO_Expanse_Experimental_P.pak'):
+    for name in RETIRED_PAKS:
         old = case_path(os.path.join(game, 'spacegame/Content/Paks', name))
         if old and os.path.isfile(old):
             recovery = os.path.join(STATE_DIR, 'disabled-paks')
@@ -538,19 +651,52 @@ def patch_game(game):
             log('Retired superseded or secondary fleet PAK (recovery copy retained): ' + name)
     with open(offline_marker, "w") as fh:
         fh.write('{"version":%d,"status":"ok"}' % PATCH_LEVEL)
-    wrapper_src = os.path.join(DATA_DIR, "spserver-wrapper.exe")
-    server = os.path.join(game, SERVER_EXE_REL)
-    if os.path.isfile(wrapper_src) and os.path.isfile(server):
-        server_dir = os.path.dirname(server)
-        original = os.path.join(server_dir, "spserver_original.exe")
-        saved = os.path.join(backup, SERVER_EXE_REL)
-        if not os.path.isfile(original):
-            os.makedirs(os.path.dirname(saved), exist_ok=True)
-            if not os.path.isfile(saved): shutil.copy2(server, saved)
-            shutil.copy2(server, original)
-        shutil.copy2(wrapper_src, server)
-        log("Installed co-op server wrapper (original backed up).")
     log("Patch OK (level %d)" % PATCH_LEVEL)
+
+
+def is_patched(game):
+    return os.path.isfile(os.path.join(game, OFFLINE_MARKER))
+
+
+def restore_game(game):
+    """Undo the patch from the backups. Player profiles and mods added by the player are kept."""
+    backup = os.path.join(game, BACKUP_DIR)
+    if not os.path.isdir(backup):
+        fail("There is no backup of the original files in the game folder. Use \"Verify integrity of game files\" in Steam.")
+    if game_running():
+        fail("Fractured Space is running. Close it first.")
+    known = {rel: sha for _, rel, sha in PATCH}
+    for base, _, names in os.walk(backup):
+        for name in names:
+            saved = os.path.join(base, name)
+            rel = os.path.relpath(saved, backup).replace(os.sep, "/")
+            if rel.endswith(".fso-absent"):
+                rel = rel[:-len(".fso-absent")]
+                added = resolve_dest(game, rel)
+                for path in (added, added + bootstrapper_paks.DISABLED) if added else ():
+                    if os.path.isfile(path) and sha256_file(path) == known.get(rel):
+                        os.unlink(path)
+            else:
+                dest = resolve_dest(game, rel) or os.path.join(game, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                write_verified(saved, dest, sha256_file(saved))
+    server = case_path(os.path.join(game, SERVER_EXE_REL))
+    original = case_path(os.path.join(game, os.path.dirname(SERVER_EXE_REL), SERVER_ORIGINAL))
+    if original and server and os.path.getsize(server) > WRAPPER_MAX_SIZE:
+        os.unlink(original)
+    # Linux releases before 1.6.0 added these without recording that they were absent.
+    for name, rel, sha in PATCH:
+        added = case_path(os.path.join(game, rel)) if name.startswith("Makichika_") else None
+        if added and not os.path.exists(os.path.join(backup, rel)) and sha256_file(added) == sha:
+            os.unlink(added)
+    marker = os.path.join(game, OFFLINE_MARKER)
+    if os.path.isfile(marker):
+        os.unlink(marker)
+    paks = bootstrapper_paks.folder_path(game)
+    if paks and os.path.isdir(paks) and not os.listdir(paks):
+        os.rmdir(paks)
+    shutil.rmtree(backup)
+    log("Original game files restored.")
 
 
 # ---------------------------------------------------------------- display
@@ -565,6 +711,18 @@ def screen_size():
             if m:
                 return int(m.group(1)), int(m.group(2))
         except (OSError, subprocess.SubprocessError):
+            pass
+    # No xrandr (minimal Wayland desktops): first mode of a connected output is its native one.
+    for status_file in sorted(glob.glob("/sys/class/drm/card*-*/status")):
+        try:
+            with open(status_file) as fh:
+                if fh.read().strip() != "connected":
+                    continue
+            with open(os.path.join(os.path.dirname(status_file), "modes")) as fh:
+                m = re.match(r"(\d+)x(\d+)", fh.readline())
+            if m:
+                return int(m.group(1)), int(m.group(2))
+        except OSError:
             pass
     return None
 
@@ -603,8 +761,33 @@ def configure_display(prefix):
 
 # ---------------------------------------------------------------- local Fireline server
 
-CANNED, BY_PATH = {}, {}
+CANNED, BY_PATH, BY_SHAPE = {}, {}, {}
 PROFILE = None
+UUID_PART = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def path_shape(path):
+    """('o/player_info/*', '<object id>'): object ids derive from the player identity."""
+    found = UUID_PART.search(path)
+    return UUID_PART.sub("*", path), found.group(0) if found else ""
+
+
+def recorded_response(method, path):
+    """Recorded (status, body) for a request, or None.
+
+    The recordings belong to one account. A personal identity asks for its own licenses,
+    player_info, crew_meta... under other ids: answer with the recorded object of the same
+    kind, carrying the id that was asked for.
+    """
+    item = CANNED.get((method, path)) or BY_PATH.get(path)
+    if item:
+        return item
+    shape, wanted = path_shape(path)
+    item = BY_SHAPE.get((method, shape)) or BY_SHAPE.get(("GET", shape)) if wanted else None
+    if not item:
+        return None
+    status, payload, recorded = item
+    return status, payload.replace(recorded.encode(), wanted.encode())
 
 
 def load_responses():
@@ -619,6 +802,9 @@ def load_responses():
             PROFILE.register(path, item[1])
             CANNED[(e["request"]["method"], path)] = item
             BY_PATH[path] = item
+            shape, recorded = path_shape(path)
+            if recorded:
+                BY_SHAPE[(e["request"]["method"], shape)] = item + (recorded,)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -640,7 +826,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             status, payload = 200, b"Fireline Emulator for Fractured Space (offline launcher)"
             log(self.command + " /")
         else:
-            item = CANNED.get((self.command, path)) or BY_PATH.get(path)
+            item = recorded_response(self.command, path)
             if item:
                 status, payload = item
                 if ACTIVE_IDENTITY != RECORDED_IDENTITY:
@@ -681,63 +867,119 @@ def start_server():
     return srv
 
 
-# ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- session
 
 def game_running():
-    try:
-        out = subprocess.run(["pgrep", "-f", "Fractured Space.exe"], capture_output=True, text=True).stdout
-        return bool(out.strip())
-    except OSError:
-        return False
-
-
-def main():
-    os.makedirs(STATE_DIR, exist_ok=True)
-    open(LOG, "w").close()
-    if "--server-only" in sys.argv:
-        start_server()
-        while True:
-            time.sleep(3600)
-
-    mode = choose_mode()
-    if mode is None:
-        return
-    if mode != "solo" and not os.path.isfile(os.path.join(DATA_DIR, "spserver-wrapper.exe")):
-        fail("This AppImage was built without spserver-wrapper.exe. Rebuild it with build.ps1 on Windows to enable co-op.")
-    identity_file = os.path.join(STATE_DIR, "player-id")
-    player_id = ""
-    try:
-        with open(identity_file, encoding="utf-8") as fh: player_id = fh.read().strip()
-    except OSError:
-        pass
-    if not player_id:
-        player_id = str(uuid.uuid4())
-        with open(identity_file, "w", encoding="utf-8") as fh: fh.write(player_id)
-    admission = relay = None
-    if mode == "host":
-        admission = AdmissionServer(os.path.join(STATE_DIR, "approved-guests.json"),
-                                    os.path.join(STATE_DIR, "approved-guest-teams.json"),
-                                    os.environ.get("FSO_PARTY_SIZE", "2"),
-                                    os.environ.get("FSO_HOST_TEAM_SIZE", "2"))
-        try: relay = UdpRelay(admission)
-        except OSError as e:
-            admission.close(); fail("Could not open UDP 7777 for co-op: %s" % e)
-        log("Co-op admission listening on TCP 8090; approved UDP relay on 7777")
-    elif mode == "join":
+    """Look at each process's own program name, so an editor or shell mentioning the game does not count."""
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
         try:
-            with socket.create_connection((os.environ["FSO_COOP_HOST"], 8090), timeout=120) as client:
-                client.sendall((json.dumps({"op":"join", "id":player_id}) + "\n").encode())
-                response = json.loads(client.makefile("rb").readline().decode())
-            if response.get("status") == "full": fail("The host's selected co-op player capacity is full.")
-            if response.get("status") != "accepted": fail("The host rejected the join request.")
-            player_id = response["id"]
-            assigned_team = int(response.get("team", 2))
-            with open(identity_file, "w", encoding="utf-8") as fh: fh.write(player_id)
-        except Exception as e:
-            fail("Could not join host on TCP 8090:\n%s" % e)
-    global ACTIVE_IDENTITY
-    ACTIVE_IDENTITY = player_id or RECORDED_IDENTITY
+            with open(path, "rb") as fh:
+                program = fh.read().split(b"\0", 1)[0]
+        except OSError:
+            continue
+        if re.split(rb"[\\/]", program)[-1].lower() == b"fractured space.exe":
+            return True
+    return False
 
+
+def load_player_id():
+    path = os.path.join(STATE_DIR, "player-id")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return str(uuid.UUID(fh.read().strip()))
+    except (OSError, ValueError):
+        return save_player_id(str(uuid.uuid4()))
+
+
+def save_player_id(player_id):
+    with open(os.path.join(STATE_DIR, "player-id"), "w", encoding="utf-8") as fh:
+        fh.write(player_id)
+    return player_id
+
+
+def join_host(host, player_id):
+    """Ask the host to admit this player. Returns (identity, team) assigned by the host."""
+    try:
+        with socket.create_connection((host, 8090), timeout=10) as client:
+            client.settimeout(120)  # the host approves new players by hand
+            client.sendall((json.dumps({"op": "join", "id": player_id}) + "\n").encode())
+            response = json.loads(client.makefile("rb").readline().decode())
+    except (OSError, ValueError) as error:
+        fail("Could not join host %s on TCP 8090:\n%s" % (host, error))
+    if response.get("status") == "full":
+        fail("The host's selected co-op player capacity is full.")
+    if response.get("status") != "accepted":
+        fail("The host rejected the join request.")
+    return response["id"], int(response.get("team", 2))
+
+
+def write_launch_flag(game, safe_mode):
+    """Tell the game's mode picker that this session is offline and which episodes are installed."""
+    path = resolve_dest(game, "spacegame/Content/UIResources/frontend/views/gamemodes/bootstrapper-launch.json")
+    with open(path, "w", encoding="utf-8") as stream:
+        json.dump({"offline": True, "check": "http://127.0.0.1:%d/bootstrapper/launch-check" % PORT,
+                   "nonce": LAUNCH_NONCE, "events": bootstrapper_paks.event_episodes(game, PATCH, safe_mode)}, stream)
+
+    def clear():
+        try:
+            with open(path, encoding="utf-8") as stream:
+                if json.load(stream).get("nonce") != LAUNCH_NONCE:
+                    return
+            os.unlink(path)
+        except (OSError, ValueError):
+            pass
+    return clear
+
+
+def session_environment(options, lib, roots, compat, player_id, team):
+    env = dict(os.environ)
+    for name in ("FSO_COOP_MODE", "FSO_COOP_HOST", "FSO_COOP_TEAM", "FSO_SERVER_URL_EXTRA"):
+        env.pop(name, None)
+    env.update({
+        "STEAM_COMPAT_DATA_PATH": compat,
+        "STEAM_COMPAT_CLIENT_INSTALL_PATH": owning_root(roots, lib),
+        "SteamAppId": APPID,
+        "SteamGameId": APPID,
+        "OPENSSL_ia32cap": ":~0x20000000",
+        "FSO_PLAYER_ID": player_id,
+    })
+    if options["mode"] == "host":
+        party, mine = options["party_size"], options["host_team_size"]
+        env.update({"FSO_COOP_MODE": "host", "FSO_COOP_TEAM": "1",
+                    "FSO_BIND_HOST": options.get("bind_ip") or "0.0.0.0",
+                    "FSO_SERVER_URL_EXTRA": "?coop=1" if mine == party else
+                    "?coop=0?team1Players=%d?team2Players=%d" % (mine, party - mine)})
+    elif options["mode"] == "join":
+        env.update({"FSO_COOP_MODE": "guest", "FSO_COOP_HOST": options["host_ip"], "FSO_COOP_TEAM": str(team)})
+    return env
+
+
+def validate_options(options):
+    mode = options["mode"]
+    if mode != "solo" and not os.path.isfile(os.path.join(DATA_DIR, "spserver-wrapper.exe")):
+        fail("This build does not include spserver-wrapper.exe, which co-op needs. See Building in the README.")
+    if mode == "host":
+        options["party_size"] = int(options.get("party_size") or 2)
+        options["host_team_size"] = int(options.get("host_team_size") or options["party_size"])
+        if not 2 <= options["party_size"] <= 4 or not 1 <= options["host_team_size"] <= options["party_size"]:
+            fail("Choose 2-4 human players and a host-team size from 1 to that total.")
+    if mode == "join":
+        try:
+            options["host_ip"] = str(ipaddress.ip_address((options.get("host_ip") or "").strip()))
+        except ValueError:
+            fail("Enter the host's IP address.")
+
+
+def launch(options, status=lambda percent, text: None, approve=ask_join_approval):
+    """Patch and run the game for one session; returns when the game closes.
+
+    options: mode (solo/host/join), host_ip, bind_ip, party_size, host_team_size,
+    safe_mode, proton (path to a 'proton' script) and use_runtime.
+    """
+    global ACTIVE_IDENTITY, PORT
+    options = dict(options)
+    validate_options(options)
+    status(5, "Finding the game…")
     roots = steam_roots()
     game, lib = find_game(roots)
     if not game:
@@ -746,127 +988,162 @@ def main():
     log("Game: " + game)
     if game_running():
         fail("Fractured Space is already running. Close it first.")
-
-    proton = find_proton(roots)
+    proton = find_proton(roots, options.get("proton"))
     if not proton:
         fail("No Proton installation found.\n"
              "Install one from Steam (e.g. 'Proton 9.0' in the Tools section of your library), "
              "or set FSO_PROTON=/path/to/Proton")
     log("Proton: " + proton)
 
+    closers = []
     try:
-        patch_game(game)
-    except PermissionError as e:
-        fail("No permission to patch the game folder:\n%s" % e)
-
-    compat = os.path.join(lib, "compatdata", APPID)
-    os.makedirs(compat, exist_ok=True)
-    try:
-        configure_display(compat)
-    except Exception as e:  # never block the launch on this
-        log("Display config failed: %s" % e)
-
-    srv = start_server()
-
-    steam_root = roots[0] if roots else os.path.expanduser("~/.steam/root")
-    env = dict(os.environ)
-    env.update({
-        "STEAM_COMPAT_DATA_PATH": compat,
-        "STEAM_COMPAT_CLIENT_INSTALL_PATH": steam_root,
-        "SteamAppId": APPID,
-        "SteamGameId": APPID,
-        "OPENSSL_ia32cap": ":~0x20000000",
-        "FSO_PLAYER_ID": player_id or RECORDED_IDENTITY,
-    })
-    if mode == "host":
-        env["FSO_COOP_MODE"] = "host"
-        party_size = int(os.environ.get("FSO_PARTY_SIZE", "2"))
-        host_team_size = int(os.environ.get("FSO_HOST_TEAM_SIZE", str(party_size)))
-        env["FSO_COOP_TEAM"] = "1"
-        env["FSO_SERVER_URL_EXTRA"] = ("?coop=1" if host_team_size == party_size else
-            "?coop=0?team1Players=%d?team2Players=%d" % (host_team_size, party_size - host_team_size))
-        env["FSO_BIND_HOST"] = os.environ.get("FSO_BIND_HOST", "0.0.0.0")
-    if mode == "join":
-        env["FSO_COOP_MODE"] = "guest"
-        env["FSO_COOP_HOST"] = os.environ["FSO_COOP_HOST"]
-        env["FSO_COOP_TEAM"] = str(assigned_team)
-    exe = case_path(os.path.join(game, GAME_EXE_REL)) or os.path.join(game, GAME_EXE_REL)
-    # 'proton' is a Python script; run it directly if executable, else via python3
-    libraries = list(dict.fromkeys(l for root in roots for l in library_folders(root)))
-    try:
-        args, env = launch_command(proton, libraries, game,
-            ["-flhost=http://127.0.0.1:%d" % PORT, "-discord=offline", "-culture=en-GB"], env,
-            use_runtime=os.environ.get('FSO_USE_RUNTIME', '1') != '0')
-    except RuntimeError as error:
-        srv.shutdown()
-        fail(str(error))
-    launch_flag = os.path.join(case_path(os.path.join(game, 'spacegame/Content/UIResources/frontend/views/gamemodes')), 'bootstrapper-launch.json')
-    with open(launch_flag, 'w', encoding='utf-8') as stream:
-        json.dump({'offline': True, 'check': 'http://127.0.0.1:%d/bootstrapper/launch-check' % PORT,
-                   'nonce': LAUNCH_NONCE}, stream)
-    def clear_launch_flag():
+        status(15, "Checking the game patch…")
         try:
-            with open(launch_flag, encoding='utf-8') as stream:
-                if json.load(stream).get('nonce') != LAUNCH_NONCE:
-                    return
-            os.unlink(launch_flag)
-        except (OSError, ValueError):
-            pass
-    atexit.register(clear_launch_flag)
-    log("Starting game...")
-    progress = None
-    launch_log = None
-    if shutil.which("zenity"):
-        progress = subprocess.Popen(["zenity", "--progress", "--title=" + APP, "--text=Preparing Proton…",
-                                     "--percentage=15", "--auto-close", "--no-cancel"],
-                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    text=True)
-    try:
-        if progress and progress.stdin:
-            progress.stdin.write("45\nStarting Proton…\n75\nWaiting for game window…\n"); progress.stdin.flush()
-        recorder = MatchRecorder(os.path.join(compat, "pfx", "drive_c", "users", "steamuser", "AppData", "Local", "spacegame", "Saved", "FracturedSpace", "fso-results.json"), PROFILE, log)
-        logs_dir = os.path.join(STATE_DIR, 'logs')
-        os.makedirs(logs_dir, exist_ok=True)
-        launch_log = open(os.path.join(logs_dir, 'last-launch.log'), 'ab')
-        game_proc = subprocess.Popen(args, cwd=os.path.dirname(exe), env=env,
-                                     stdout=launch_log, stderr=subprocess.STDOUT)
-        # Keep the splash only through startup, not for the whole play session.
-        deadline = time.time() + 180
-        while time.time() < deadline and game_proc.poll() is None and not game_running():
-            time.sleep(0.5)
-        if progress:
+            patch_game(game)
+        except PermissionError as error:
+            fail("No permission to patch the game folder:\n%s" % error)
+        safe_mode = bool(options.get("safe_mode"))
+        for pak in bootstrapper_paks.list_paks(game, PATCH):
+            if pak["enabled"] and (not pak["shipped"] or pak["modified"]) and not safe_mode:
+                log("Extra pak not supplied by this launcher: " + pak["name"])
+
+        player_id, team = load_player_id(), 1
+        if options["mode"] == "host":
+            bind_ip = options.get("bind_ip") or "0.0.0.0"
             try:
-                progress.stdin.close()
-                progress.wait(timeout=2)
-            except Exception:
-                progress.kill()
-            progress = None
-        while game_proc.poll() is None:
-            recorder.poll()
-            time.sleep(1)
-        recorder.poll()
-    except OSError as e:
-        fail("Could not start Proton:\n%s" % e)
+                admission = AdmissionServer(os.path.join(STATE_DIR, "approved-guests.json"),
+                                            os.path.join(STATE_DIR, "approved-guest-teams.json"),
+                                            options["party_size"], options["host_team_size"], approve, bind_ip)
+                closers.append(admission.close)
+                closers.append(UdpRelay(admission, bind_ip).close)
+            except OSError as error:
+                fail("Could not open TCP 8090 / UDP 7777 for co-op: %s" % error)
+            log("Co-op admission listening on TCP 8090; approved UDP relay on 7777")
+        elif options["mode"] == "join":
+            status(40, "Waiting for the host to accept…")
+            player_id, team = join_host(options["host_ip"], player_id)
+            save_player_id(player_id)
+        ACTIVE_IDENTITY = player_id
+
+        compat = find_compatdata(lib, roots)
+        os.makedirs(compat, exist_ok=True)
+        try:
+            configure_display(compat)
+        except Exception as error:  # never block the launch on this
+            log("Display config failed: %s" % error)
+
+        status(55, "Starting the local server…")
+        PORT = int(os.environ.get("FSO_PORT", "0"))
+        server = start_server()
+        closers.append(server.server_close)
+        closers.append(server.shutdown)
+        clear_flag = write_launch_flag(game, safe_mode)
+        closers.append(clear_flag)
+        atexit.register(clear_flag)
+
+        libraries = list(dict.fromkeys(l for root in roots for l in library_folders(root)))
+        game_args = ["-flhost=http://127.0.0.1:%d" % PORT, "-discord=offline", "-culture=en-GB"]
+        if safe_mode:
+            game_args.append(bootstrapper_paks.SAFE_MODE_ARG)
+        try:
+            args, env = launch_command(proton, libraries, game, game_args,
+                                       session_environment(options, lib, roots, compat, player_id, team),
+                                       use_runtime=options.get("use_runtime", True) and os.environ.get("FSO_USE_RUNTIME", "1") != "0")
+        except RuntimeError as error:
+            fail(str(error))
+        status(70, "Starting Proton…")
+        run_game(args, env, game, compat, status)
     finally:
-        if launch_log:
-            launch_log.close()
-        if progress:
-            try:
-                progress.stdin.close()
-                progress.wait(timeout=2)
-            except Exception:
-                progress.kill()
-    # The game can outlive the proton process; wait for it to close
-    while game_running():
-        recorder.poll()
-        time.sleep(3)
-    recorder.poll()
-    srv.shutdown()
-    clear_launch_flag()
-    if relay: relay.close()
-    if admission: admission.close()
+        for close in reversed(closers):
+            close()
     log("Game closed.")
 
 
+def run_game(args, env, game, compat, status):
+    recorder = MatchRecorder(os.path.join(compat, "pfx", "drive_c", "users", "steamuser", "AppData", "Local",
+                                          "spacegame", "Saved", "FracturedSpace", "fso-results.json"), PROFILE, log)
+    logs_dir = os.path.join(STATE_DIR, "logs")
+    os.makedirs(logs_dir, exist_ok=True)
+    log_path = os.path.join(logs_dir, "last-launch.log")
+    exe = case_path(os.path.join(game, GAME_EXE_REL))
+    log("Starting game...")
+    with open(log_path, "wb") as launch_log:
+        try:
+            process = subprocess.Popen(args, cwd=os.path.dirname(exe), env=env, stdin=subprocess.DEVNULL,
+                                       stdout=launch_log, stderr=subprocess.STDOUT)
+        except OSError as error:
+            fail("Could not start Proton:\n%s" % error)
+        started = False
+        # The game can outlive the Proton process, so wait for both.
+        while process.poll() is None or (started and game_running()):
+            if not started and game_running():
+                started = True
+                status(100, "Fractured Space is running")
+            recorder.poll()
+            time.sleep(1)
+        recorder.poll()
+    if not started and process.returncode:
+        fail("Proton stopped before the game started (code %d).\nSee %s" % (process.returncode, log_path))
+
+
+# ---------------------------------------------------------------- main
+
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser(description="Play Fractured Space offline through Proton.")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--solo", action="store_true", help="start solo without the launcher window")
+    action.add_argument("--host", action="store_true", help="host co-op with the last used settings")
+    action.add_argument("--join", metavar="IP", help="join a co-op host")
+    action.add_argument("--patch-only", action="store_true", help="apply the game patch and exit")
+    action.add_argument("--restore", action="store_true", help="put the original game files back")
+    action.add_argument("--server-only", action="store_true", help="run only the local server")
+    parser.add_argument("--safe-mode", action="store_true", default=None, help="start without any extra paks")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_arguments(sys.argv[1:] if argv is None else argv)
+    os.makedirs(STATE_DIR, exist_ok=True)
+    open(LOG, "w").close()
+    options = load_settings()
+    # Logout or "kill": leave through the normal cleanup instead of dying half way.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    if args.safe_mode:
+        options["safe_mode"] = True
+    try:
+        if args.server_only:
+            start_server()
+            threading.Event().wait()
+        if args.patch_only or args.restore:
+            game, _ = find_game(steam_roots())
+            if not game:
+                fail("Fractured Space was not found in your Steam libraries.")
+            (restore_game if args.restore else patch_game)(game)
+            return 0
+        if args.solo or args.host or args.join:
+            options.update(mode="solo" if args.solo else "host" if args.host else "join")
+            if args.join:
+                options["host_ip"] = args.join
+        else:
+            try:
+                import launcher_gtk
+            except (ImportError, ValueError) as error:
+                log("GTK launcher unavailable (%s); using dialogs." % error)
+            else:
+                if launcher_gtk.available():
+                    return launcher_gtk.run(sys.modules[__name__], options)
+            chosen = choose_mode()
+            if chosen is None:
+                return 0
+            options.update(chosen)
+            save_settings({k: v for k, v in options.items() if k != "safe_mode" or not args.safe_mode})
+        launch(options, lambda percent, text: log(text))
+        return 0
+    except (LaunchError, OSError) as error:
+        log("ERROR: %s" % error)
+        show_error(str(error))
+        return 1
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

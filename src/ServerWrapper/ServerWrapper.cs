@@ -28,7 +28,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("Fractured Space Offline server wrapper")]
-[assembly: System.Reflection.AssemblyVersion("1.4.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
 
 static class ServerWrapper
 {
@@ -134,7 +134,10 @@ static class ServerWrapper
                 WriteStatus(status, "host 127.0.0.1:" + rawPort + " team " + SelectedTeam());
             }
             Emit(line);
-            if (host && !readyEmitted && line.IndexOf("IpNetDriver listening on port", StringComparison.OrdinalIgnoreCase) >= 0)
+            // The real server only prints Display and above here, so the LogNet line is usually
+            // missing; the match starting means the driver is already listening.
+            if (host && !readyEmitted && (line.IndexOf("IpNetDriver listening on port", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                line.IndexOf("from WaitingToStart to InProgress", StringComparison.Ordinal) >= 0))
             {
                 string port = Environment.GetEnvironmentVariable("FSO_SERVER_PORT") ?? "7777";
                 string team = SelectedTeam();
